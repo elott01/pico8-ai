@@ -105,12 +105,13 @@ function _update()
 
 	-- ❎ swings at once. a swing plays out: a press while the blade is out does
 	-- nothing, so the next can't land until the last one's push is over. his
-	-- feet stand too. held on, it charges the equipped skill (draw_charge). not
-	-- mid-dash
+	-- feet stand too. held on, it charges the equipped skill (draw_charge); with
+	-- none, a hold is only this swing, or the blade would stay out for nothing.
+	-- not mid-dash
 	if btnp(❎) and attack == 0 and not dashing then
 		swing()
 		swing_n += 1
-		thrown, walk_t, charge = false, 0, 1
+		thrown, walk_t, charge = false, 0, skill > 0 and 1 or 0
 		hit_crate(attack_tier + 1, sword_box())
 	elseif charge > 0 then
 		if btn(❎) then
@@ -124,9 +125,10 @@ function _update()
 			end
 		else
 			-- let go of a full charge: the skill fires out of a swing, for show,
-			-- as zero-shot's always did. an effect that can't fire returns
-			-- false, so a refused skill costs nothing
-			if charge >= charge_frames and can_fire() and skill_fx[skill_names[skill]]() then
+			-- as zero-shot's always did, and costs its stamina, every time,
+			-- whether or not there's anything for it to do (owner, 2026-11-28)
+			if charge >= charge_frames and can_fire() then
+				skill_fx[skill_names[skill]]()
 				stamina -= skill_costs[skill]
 				attack, thrown = 6, true
 			end
@@ -202,7 +204,7 @@ function _draw()
 		draw_trail()
 		draw_player()
 		draw_charge()
-		if beam then draw_beam(beam) end
+		for b in all(beams) do draw_beam(b) end
 		-- /compact's ring grows out from him, and fades in a dither
 		if ring_t > 0 then
 			fillp(ring_t < 3 and 0x5a5a or 0)
@@ -785,7 +787,7 @@ function enter_battle()
 	drops = {}
 	-- a skill still running ends with the room it was used in, and so do a
 	-- charge and a dodge
-	beam, plan_t, decoy, ring_t, token_pull, charge, dash_t, trail = nil, 0, nil, 0, false, 0, 0, {}
+	beams, plan_t, decoy, ring_t, token_pull, charge, dash_t, trail = {}, 0, nil, 0, false, 0, 0, {}
 	build_layout()
 	spawn_wave(room_wave(depth))
 	tokens_left = room_tokens(depth)
@@ -869,38 +871,37 @@ zero_col = 12
 
 -- the release's swing flies on from the blade as a beam. the first thing in
 -- its path, up close or across the room, goes in one hit, a crate too. it's
--- claude's, so gem-in-eye's attack upgrades never reach it. one at a time
+-- claude's, so gem-in-eye's attack upgrades never reach it. fired again while
+-- one is out, both fly: stamina is what limits it
 function zero_shot()
-	if beam then return false end
 	local sx, sy = sword_box()
 	local dx, dy = sword_ofs()
-	beam = {x = sx, y = sy, dx = dx / 8, dy = dy / 8}
-	beam_hit()
-	return true
+	local b = {x = sx, y = sy, dx = dx / 8, dy = dy / 8}
+	add(beams, b)
+	beam_hit(b)
 end
 
 function update_beam()
-	if beam then
-		beam.x += beam.dx * zero_speed
-		beam.y += beam.dy * zero_speed
-		beam_hit()
+	for b in all(beams) do
+		b.x += b.dx * zero_speed
+		b.y += b.dy * zero_speed
+		beam_hit(b)
 	end
 end
 
 -- the first dead weight it meets is pruned. a solid tile under its centre
 -- stops it, and a crate there breaks. so does leaving the screen
-function beam_hit()
-	local b = beam
+function beam_hit(b)
 	for z in all(zombies) do
 		if hit(b.x, b.y, z.x, z.y) then
 			prune(z)
-			beam = nil
+			del(beams, b)
 			return
 		end
 	end
 	if not open_tile(mid_tile(b.x, b.y)) then
 		hit_crate(crate_stages, b.x, b.y)
-		beam = nil
+		del(beams, b)
 	end
 end
 
@@ -925,11 +926,10 @@ ring_col = 11
 compact_daze = 15	-- frames a dead weight stands, once the ring's gone
 
 -- a ring grows out from him, and whatever it touches it carries out on its
--- edge. it fires even with nothing in reach. nothing is pruned
+-- edge. it fires even with nothing in reach, and again starts over. nothing is
+-- pruned
 function compact()
-	if ring_t > 0 then return false end
 	ring_t = ring_frames
-	return true
 end
 
 function ring_r() return ring_max - (ring_t - 1) * ring_grow end
@@ -959,12 +959,11 @@ end
 grep_speed = 6		-- px a frame: a room in about two thirds of a second
 
 -- the token and every drop fly to him, over walls, and he picks them up as if
--- he'd walked there: the token still wakes its dead weight. no token, no grep
+-- he'd walked there: the token still wakes its dead weight. with nothing
+-- there, nothing moves, but it's still paid for
 function grep()
-	if not token_alive or token_pull then return false end
-	token_pull = true
+	token_pull = token_alive
 	for d in all(drops) do d.pull = true end
-	return true
 end
 
 function update_pull()
@@ -986,11 +985,10 @@ plan_frames = 60	-- frames frozen
 plan_warn = 15		-- the last of them, blinking
 plan_pal = split"1,5,13,5,5,6,7,5,9,5"	-- body 3 to lavender, the rest dark
 
--- every dead weight freezes, and any that wake. one that's frozen can't hurt
+-- every dead weight freezes, and any that wake. one that's frozen can't hurt.
+-- again, the freeze starts over
 function plan_mode()
-	if plan_t > 0 then return false end
 	plan_t = plan_frames
-	return true
 end
 
 decoy_frames = 90	-- 3 seconds alone, less for every dead weight on it
@@ -998,11 +996,10 @@ decoy_warn = 15		-- the last of them, blinking
 decoy_pal = split"1,2,3,4,4,9,10"	-- the knight's 5, 6 and 7 in claude's orange
 
 -- a copy of him, in the pose he's in, where he stands. dead weights go for it
--- instead, even ones that wake meanwhile, and drain it. it doesn't shield him
+-- instead, even ones that wake meanwhile, and drain it. it doesn't shield him.
+-- there's one copy on loan: again, a new one takes the old one's place
 function subagent()
-	if decoy then return false end
 	decoy = {x = x, y = y, t = decoy_frames, body = bodies[facing], fx = facing == "side" and flipx}
-	return true
 end
 
 -- a frame a frame, and a frame more for every dead weight touching it
@@ -1025,9 +1022,10 @@ function draw_decoy(d)
 	pal()
 end
 
--- what a full charge fires, by the equipped skill's name. an effect returns
--- true if it fired, or false to refuse at no cost. tests/skills.test.ts holds
--- every skill in skill_names to one of its own
+-- what a full charge fires, by the equipped skill's name. it always fires and
+-- is always paid for, even with nothing to act on, so a skill tried in an
+-- empty room looks as it does in a fight. tests/skills.test.ts holds every
+-- skill in skill_names to one of its own
 skill_fx = {
 	["zero-shot"] = zero_shot,
 	["plan mode"] = plan_mode,
