@@ -957,8 +957,8 @@ skill_shop = {
 }
 skills_prompt = "skills are just instructions. one fits in your head at a time."
 
--- the only place the game says what 🅾️ does in the dungeon
-skill_how = "it's yours! press 🅾️ in the depths of the orphan branch to use it."
+-- the only place the game says how a skill is used in the dungeon
+skill_how = "it's yours! hold ❎ in the depths of the orphan branch to use it."
 
 function owned(id) return (skills >> id - 1 & 1) > 0 end
 

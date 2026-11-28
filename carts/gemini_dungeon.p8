@@ -30,6 +30,9 @@ function _init()
 	-- frames left of a push from a hit (see throw_back)
 	push_t = 0
 
+	-- frames ❎ has been held since the press that swung, or 0 (see the ❎ block)
+	charge = 0
+
 	find_layouts()
 
 	arrive()
@@ -60,39 +63,56 @@ function _update()
 		return
 	end
 
-	-- thrown back by a hit, he can't walk until he lands. nor while the blade
-	-- is out: he stands to swing, as zelda's link does, so mashing roots him
+	-- thrown back by a hit, he can't walk until he lands. nor while he swings:
+	-- he stands to swing, as zelda's link does, so mashing roots him. charging,
+	-- once the press's swing is over, he walks, still facing where he swung
 	if push_t > 0 then
 		push_t -= 1
 		push_player()
-	elseif attack == 0 then
+	elseif attack == 0 or charge > 5 then
+		local f, fx = facing, flipx
 		move_player()
+		if charge > 0 then facing, flipx = f, fx end
 	end
 
 	local d = door_at(x + 4, y + 4)
 	if d then d.act(d) end
 
-	-- a swing plays out: a press while the blade is out does nothing, so the
-	-- next can't land until the last one's push is over. his feet stand too
+	-- ❎ swings at once. a swing plays out: a press while the blade is out does
+	-- nothing, so the next can't land until the last one's push is over. his
+	-- feet stand too. held on, it charges the equipped skill (draw_charge)
 	if btnp(❎) and attack == 0 then
 		swing()
 		swing_n += 1
-		thrown, walk_t = false, 0
+		thrown, walk_t, charge = false, 0, 1
 		hit_crate(attack_tier + 1, sword_box())
-	end
-
-	-- 🅾️ runs the equipped skill. an effect that can't fire returns false, so
-	-- a refused skill costs nothing
-	if btnp(🅾️) and skill > 0 and enough(skill_costs[skill])
-	and skill_fx[skill_names[skill]]() then
-		stamina -= skill_costs[skill]
+	elseif charge > 0 then
+		if btn(❎) then
+			-- the blade stays out. past the swing's 6 frames it hurts nothing,
+			-- and if stamina won't cover the skill, its bar says so then
+			charge += 1
+			attack = max(attack, 2)
+			if charge == 6 then
+				thrown = true
+				if skill > 0 then enough(skill_costs[skill]) end
+			end
+		else
+			-- let go of a full charge: the skill fires out of a swing, for show,
+			-- as zero-shot's always did. an effect that can't fire returns
+			-- false, so a refused skill costs nothing
+			if charge >= charge_frames and can_fire() and skill_fx[skill_names[skill]]() then
+				stamina -= skill_costs[skill]
+				attack, thrown = 6, true
+			end
+			charge = 0
+		end
 	end
 
 	tick_player()
 	token_t = (token_t + 1) % (token_frames * token_hold + token_pause)
 
-	-- zero-shot's swing is only a look: its beam does the hitting. the blade
-	-- is out for several frames, and hurts each dead weight once a swing
+	-- a release's swing is only a look: its skill does the work. the blade is
+	-- out for several frames, and hurts each dead weight once a swing
 	if attack > 0 and not thrown then
 		local sx, sy = sword_box()
 		for z in all(zombies) do
@@ -129,7 +149,9 @@ function _update()
 			if health <= 0 then
 				alive, dead_t, hurt, attack = false, rollback_delay, 0, 0
 			else
+				-- and loses his charge: charging in a crowd is a risk
 				throw_back(z)
+				charge = 0
 			end
 		end
 	end
@@ -152,6 +174,7 @@ function _draw()
 	if alive then
 		if decoy then draw_decoy(decoy) end
 		draw_player()
+		draw_charge()
 		if beam then draw_beam(beam) end
 		-- /compact's ring grows out from him, and fades in a dither
 		if ring_t > 0 then
@@ -192,8 +215,8 @@ function go_home()
 	go("gemini.p8")
 end
 
--- frames the death screen ignores 🅾️. it also fires skills, so a player can
--- die mid-press
+-- frames the death screen ignores 🅾️, so a press from the fight he died in
+-- doesn't roll back
 rollback_delay = 15
 
 -- dying drops the purse (tokens). the stash is safe
@@ -696,8 +719,9 @@ function zombie_hp(d) return min(1 + d \ 3, tier_max + 1) end
 function enter_battle()
 	zombies, pending, dying = {}, {}, {}
 	drops = {}
-	-- a skill still running ends with the room it was used in
-	beam, plan_t, decoy, ring_t, token_pull = nil, 0, nil, 0, false
+	-- a skill still running ends with the room it was used in, and so does a
+	-- charge
+	beam, plan_t, decoy, ring_t, token_pull, charge = nil, 0, nil, 0, false, 0
 	build_layout()
 	spawn_wave(room_wave(depth))
 	tokens_left = room_tokens(depth)
@@ -779,12 +803,11 @@ end
 zero_speed = 3		-- px a frame: a room in about a second
 zero_col = 12
 
--- 🅾️ swings, and the swing flies on from the blade as a beam. the first thing
--- in its path, up close or across the room, goes in one hit, a crate too. it's
+-- the release's swing flies on from the blade as a beam. the first thing in
+-- its path, up close or across the room, goes in one hit, a crate too. it's
 -- claude's, so gem-in-eye's attack upgrades never reach it. one at a time
 function zero_shot()
 	if beam then return false end
-	attack, thrown = 6, true
 	local sx, sy = sword_box()
 	local dx, dy = sword_ofs()
 	beam = {x = sx, y = sy, dx = dx / 8, dy = dy / 8}
@@ -938,9 +961,9 @@ function draw_decoy(d)
 	pal()
 end
 
--- what 🅾️ does, by the equipped skill's name. an effect returns true if it
--- fired, or false to refuse at no cost. tests/skills.test.ts holds every skill
--- in skill_names to one of its own
+-- what a full charge fires, by the equipped skill's name. an effect returns
+-- true if it fired, or false to refuse at no cost. tests/skills.test.ts holds
+-- every skill in skill_names to one of its own
 skill_fx = {
 	["zero-shot"] = zero_shot,
 	["plan mode"] = plan_mode,
@@ -948,6 +971,58 @@ skill_fx = {
 	subagent = subagent,
 	grep = grep,
 }
+
+charge_frames = 15	-- held from the press to full: half a second
+
+-- each skill's colour, bright and dim, by name as skill_fx is: its effect's
+-- own colour. grep's is the token's yellow. the dims differ too, or two skills
+-- would look alike for half of every pulse; grep's dark grey, since orange is
+-- the subagent's. tests/skills.test.ts holds every skill to one
+skill_glow = {
+	["zero-shot"] = split"12,1",
+	["plan mode"] = split"13,2",
+	["/compact"] = split"11,3",
+	subagent = split"9,4",
+	grep = split"10,5",
+}
+
+-- the blade's pixels by facing, hilt to tip: the first's x and y from him, and
+-- how many. the side's are facing right, and left mirrors them
+blade_px = {side = split"9,5,5", down = split"3,8,5", up = split"5,-1,4"}
+
+-- whether a charge would fire: a skill equipped, and the stamina for it
+function can_fire()
+	return skill > 0 and stamina >= skill_costs[skill]
+end
+
+-- held, the blade fills with the skill's colour from the hilt, then, full,
+-- glows white-hot with the colour around it and past its tip, pulsing. only
+-- for a skill that would fire, and drawn over the blade, which he blinks with
+function draw_charge()
+	if charge == 0 or not can_fire() or hurt % 4 >= 2 then return end
+	local b, g = blade_px[facing], skill_glow[skill_names[skill]]
+	local px, py, n, dx, dy = b[1], b[2], b[3], 0, facing == "up" and -1 or 1
+	if facing == "side" then
+		dx, dy = 1, 0
+		if flipx then px, dx = 7 - px, -1 end
+	end
+	local full = charge >= charge_frames
+	local c = (charge - charge_frames) % 8 < 4 and g[1] or g[2]
+	for i = 0, n do
+		local bx, by = x + px + dx * i, y + py + dy * i
+		if full then
+			if i < n then
+				pset(bx, by, 7)
+				pset(bx + dy, by + dx, c)
+				pset(bx - dy, by - dx, c)
+			else
+				pset(bx, by, c)
+			end
+		elseif i < charge * n \ charge_frames then
+			pset(bx, by, g[1])
+		end
+	end
+end
 
 -- >> shared: gemini.p8 and gemini_dungeon.p8 carry this section byte for
 -- byte. it draws only from sprites 0-63, which are the same in both sheets.
