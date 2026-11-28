@@ -7,6 +7,10 @@ __lua__
 function _init()
 	init_shared()
 
+	-- btnp never repeats here, so a held ❎ swings once, not every 4 frames.
+	-- load() puts it back for the hub, whose menus scroll on a held key
+	poke(0x5f5c, 255)
+
 	-- ex,ey: arrival. home right, deeper left; lock: shut until spent
 	room = {mx = 0, my = 0, ex = 112, ey = 64,
 		doors = {{tx = 15, ty = 8, act = go_home}, {tx = 0, ty = 8, lock = true, act = descend}}}
@@ -45,7 +49,8 @@ function _update()
 	end
 
 	if not alive then
-		-- the wait ends only with 🅾️ up, since btnp repeats while it's held
+		-- the wait ends only with 🅾️ up, so a press made while dying never
+		-- rolls back. btnp doesn't repeat here either (_init)
 		if dead_t > 0 then
 			frame = 0	-- the prompt's blink starts lit as the wait ends
 			if dead_t > 1 or not btn(🅾️) then dead_t -= 1 end
@@ -55,21 +60,24 @@ function _update()
 		return
 	end
 
-	-- thrown back by a hit, he can't walk until he lands
+	-- thrown back by a hit, he can't walk until he lands. nor while the blade
+	-- is out: he stands to swing, as zelda's link does, so mashing roots him
 	if push_t > 0 then
 		push_t -= 1
 		push_player()
-	else
+	elseif attack == 0 then
 		move_player()
 	end
 
 	local d = door_at(x + 4, y + 4)
 	if d then d.act(d) end
 
-	if btnp(❎) and enough(1) then
+	-- a swing plays out: a press while the blade is out does nothing, so the
+	-- next can't land until the last one's push is over. his feet stand too
+	if btnp(❎) and attack == 0 then
 		swing()
 		swing_n += 1
-		thrown = false
+		thrown, walk_t = false, 0
 		hit_crate(attack_tier + 1, sword_box())
 	end
 
@@ -1108,9 +1116,9 @@ function enough(n)
 	flash_t = flash_frames
 end
 
+-- the sword is free: stamina pays only for skills
 function swing()
 	attack = 6
-	stamina -= 1
 end
 
 -- stamina refills a point at a time; a swing and a hurt wear off

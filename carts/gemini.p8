@@ -120,7 +120,7 @@ function _update()
 		local msg = near_talk.msg
 		if near_talk.act then msg = near_talk.act(near_talk) end
 		if msg then open_dialog(msg) end
-	elseif btnp(❎) and enough(1) then
+	elseif btnp(❎) then
 		swing()
 	end
 
@@ -1321,9 +1321,9 @@ function enough(n)
 	flash_t = flash_frames
 end
 
+-- the sword is free: stamina pays only for skills
 function swing()
 	attack = 6
-	stamina -= 1
 end
 
 -- stamina refills a point at a time; a swing and a hurt wear off
