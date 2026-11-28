@@ -33,6 +33,9 @@ function _init()
 	-- frames ❎ has been held since the press that swung, or 0 (see the ❎ block)
 	charge = 0
 
+	-- frames since 🅾️'s dodge began, or 0 (see dodge), and the copies it left
+	dash_t, trail = 0, {}
+
 	find_layouts()
 
 	arrive()
@@ -63,12 +66,34 @@ function _update()
 		return
 	end
 
-	-- thrown back by a hit, he can't walk until he lands. nor while he swings:
-	-- he stands to swing, as zelda's link does, so mashing roots him. charging,
-	-- once the press's swing is over, he walks, still facing where he swung
+	-- the dodge's clock: it moves him for #dash_steps frames, and he's
+	-- untouchable for dash_grace more. its copies fade meanwhile
+	if dash_t > 0 then dash_t = (dash_t + 1) % (#dash_steps + dash_grace + 1) end
+	for g in all(trail) do
+		g.t += 1
+		if g.t > #dash_fade then del(trail, g) end
+	end
+	-- 🅾️ dodges, for 1 stamina: not while he's thrown back, nor until the last
+	-- dodge is over
+	if btnp(🅾️) and push_t == 0 and dash_t == 0 and enough(1) then
+		stamina -= 1
+		dodge()
+	end
+	local dashing = dash_t > 0 and dash_t <= #dash_steps
+
+	-- thrown back by a hit, he can't walk until he lands, nor while he dashes.
+	-- nor while he swings: he stands to swing, as zelda's link does, so mashing
+	-- roots him. charging, once the press's swing is over, he walks, still
+	-- facing where he swung
 	if push_t > 0 then
 		push_t -= 1
-		push_player()
+		shove(push_x, push_y, kb_speed)
+	elseif dashing then
+		-- a copy of him left every other step, where he was
+		if dash_t % 2 == 1 then
+			add(trail, {x = x, y = y, t = 1, b = bodies[facing], fx = facing == "side" and flipx})
+		end
+		shove(dash_x, dash_y, dash_steps[dash_t])
 	elseif attack == 0 or charge > 5 then
 		local f, fx = facing, flipx
 		move_player()
@@ -80,8 +105,9 @@ function _update()
 
 	-- ❎ swings at once. a swing plays out: a press while the blade is out does
 	-- nothing, so the next can't land until the last one's push is over. his
-	-- feet stand too. held on, it charges the equipped skill (draw_charge)
-	if btnp(❎) and attack == 0 then
+	-- feet stand too. held on, it charges the equipped skill (draw_charge). not
+	-- mid-dash
+	if btnp(❎) and attack == 0 and not dashing then
 		swing()
 		swing_n += 1
 		thrown, walk_t, charge = false, 0, 1
@@ -139,7 +165,7 @@ function _update()
 	-- the flash ticks here, not in update_zombies, which stops for plan mode
 	for z in all(zombies) do
 		if z.flash > 0 then z.flash -= 1 end
-		if hurt <= 0 and plan_t == 0 and hit(x, y, z.x, z.y) then
+		if hurt <= 0 and dash_t == 0 and plan_t == 0 and hit(x, y, z.x, z.y) then
 			health -= 1
 			hurt = 30
 			-- the killing hit doesn't throw him: he goes where he stands, as a
@@ -173,6 +199,7 @@ function _draw()
 	end
 	if alive then
 		if decoy then draw_decoy(decoy) end
+		draw_trail()
 		draw_player()
 		draw_charge()
 		if beam then draw_beam(beam) end
@@ -289,12 +316,48 @@ function throw_back(z)
 	z.daze = max(z.daze, kb_frames + hit_daze)
 end
 
--- one axis at a time, as theirs is. a door stops it too, or a hit by the
--- entrance could throw him home
-function push_player()
-	local nx, ny = x + push_x * kb_speed, y + push_y * kb_speed
+-- moves him s px along dx,dy, for a push or a dash: one axis at a time, as
+-- theirs is. a door stops it too, or a hit by the entrance could throw him
+-- home, and a dash by it take him there
+function shove(dx, dy, s)
+	local nx, ny = x + dx * s, y + dy * s
 	if box_free(nx, y) and not is_door(nx + 4, y + 4) then x = nx end
 	if box_free(x, ny) and not is_door(x + 4, ny + 4) then y = ny end
+end
+
+-- 🅾️'s dodge (2n step 4): two tiles in a fifth of a second, px a frame, in
+-- whole px so he fits one-tile gaps, through dead weights. walls, crates and
+-- doors stop it, as they stop a push
+dash_steps = split"3,3,3,3,2,2"
+-- frames he stays untouchable after, to step off a dead weight it ended on: he
+-- walks a px a frame, and one is 8 wide
+dash_grace = 8
+-- its copies' colours by age, grey to dark blue
+dash_fade = split"6,6,5,5,1,1,1,1"
+
+-- the way the d-pad points, diagonals too, or with none held the way he
+-- faces. it cuts a swing short, and keeps a charge, whose held blade stays out
+function dodge()
+	dash_x, dash_y = 0, 0
+	for p in all(pads) do
+		if btn(p[1]) then dash_x += p[2] dash_y += p[3] end
+	end
+	if dash_x == 0 and dash_y == 0 then
+		dash_x, dash_y = sword_ofs()
+		dash_x, dash_y = dash_x / 8, dash_y / 8
+	end
+	dash_t, thrown = 1, true
+	if charge == 0 then attack = 0 end
+end
+
+-- afterimages, under him and the dead weights, in one flat colour each
+function draw_trail()
+	for g in all(trail) do
+		flat(dash_fade[g.t])
+		draw_rows(g.b, g.x, g.y, g.fx, 0, 7)
+		draw_rows(48, g.x, g.y, g.fx, 7, 1)
+	end
+	pal()
 end
 
 -- the tile id is the damage state. a swing adds attack_tier + 1, and a beam
@@ -513,10 +576,11 @@ function zombie_goal(z, ptx, pty, aim_x, aim_y)
 end
 
 -- a step a dead weight may take: not into a wall, and not further into him
--- while he can't be hurt. it waits at his edge instead, so the next hit lands
--- as it touches him, as the first does. one already on him can back out
+-- while he can't be hurt, blinking or dodging. it waits at his edge instead, so
+-- the next hit lands as it touches him, as the first does, and one a dodge
+-- ended on can't keep him there. one already on him can back out
 function can_go(z, nx, ny)
-	return box_free(nx, ny) and not (hurt > 0 and hit(nx, ny, x, y)
+	return box_free(nx, ny) and not ((hurt > 0 or dash_t > 0) and hit(nx, ny, x, y)
 		and abs(nx - x) + abs(ny - y) < abs(z.x - x) + abs(z.y - y))
 end
 
@@ -719,9 +783,9 @@ function zombie_hp(d) return min(1 + d \ 3, tier_max + 1) end
 function enter_battle()
 	zombies, pending, dying = {}, {}, {}
 	drops = {}
-	-- a skill still running ends with the room it was used in, and so does a
-	-- charge
-	beam, plan_t, decoy, ring_t, token_pull, charge = nil, 0, nil, 0, false, 0
+	-- a skill still running ends with the room it was used in, and so do a
+	-- charge and a dodge
+	beam, plan_t, decoy, ring_t, token_pull, charge, dash_t, trail = nil, 0, nil, 0, false, 0, 0, {}
 	build_layout()
 	spawn_wave(room_wave(depth))
 	tokens_left = room_tokens(depth)
