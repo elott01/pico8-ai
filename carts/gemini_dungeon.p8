@@ -432,7 +432,7 @@ end
 -- zombie bodies 17-19 share the knight's feet row, so his steps fit
 function spawn_zombie(zx, zy)
 	add(zombies, {x = zx, y = zy, speed = 0.75, daze = 0, hp = zombie_hp(depth), holes = 0,
-		flash = 0, kb = 0, hit_by = 0, walk_t = 0, body = 17, side = true, flipx = false})
+		flash = 0, kb = 0, hit_by = 0, walk_t = 0, body = 17, side = true, flipx = false, lost = 0})
 end
 
 -- pruning zeroes weights, so a hit dead weight shows holes. x,y pairs in the
@@ -557,9 +557,76 @@ function is_solid(px, py)
 	return fget(tile_at(px, py), 0)
 end
 
--- next tile downhill, ties toward the target (aim_x, aim_y in px, on tile
--- ptx, pty). adjacent or unreached: at it
+-- surround: near ones each take a side of their own round the target, one of
+-- the 8 nbrs, so they come at it from every side and not in a line. nearest
+-- first, each the free side closest to it, if it can walk straight there. if
+-- not, it walks the field round whatever's in the way and takes one after:
+-- heading for a side through a wall slid one along it, away from the way out.
+-- retaken every frame, so a pushed one gives its side up and picks again when
+-- it stops
+spot_tiles = 5		-- how near on foot
+spot_ring = 12		-- px out it gathers, before it closes in
+spot_lost = 30		-- frames on the field when it makes no headway
+
+-- nothing solid between, walked as they walk: both axes at once, then the one
+-- left. 4px a step
+function walkable(x0, y0, x1, y1)
+	while x0 != x1 or y0 != y1 do
+		x0 += mid(-4, x1 - x0, 4)
+		y0 += mid(-4, y1 - y0, 4)
+		if not box_free(x0, y0) then return false end
+	end
+	return true
+end
+
+function take_spots(ax, ay)
+	local near, free = {}, {}
+	for s in all(nbrs) do
+		if box_free(ax + s[1] * spot_ring, ay + s[2] * spot_ring) then add(free, s) end
+	end
+	for z in all(zombies) do
+		z.spot = nil
+		local d = zflow(z)
+		if z.kb > 0 or z.lost > 0 or d > spot_tiles then
+			z.close = false
+		else
+			local j = #near + 1
+			while j > 1 and zflow(near[j - 1]) > d do
+				near[j] = near[j - 1]
+				j -= 1
+			end
+			near[j] = z
+		end
+	end
+	for z in all(near) do
+		local b, bd = nil, 999
+		for s in all(free) do
+			local d = abs(ax + s[1] * spot_ring - z.x) + abs(ay + s[2] * spot_ring - z.y)
+			if d < bd then b, bd = s, d end
+		end
+		if b and walkable(z.x, z.y, ax + b[1] * spot_ring, ay + b[2] * spot_ring) then
+			z.spot = b
+			del(free, b)
+		else
+			z.close = false
+		end
+	end
+end
+
+-- gathered on the ring, it closes in on its side: a px into the target's box,
+-- so it touches. while he can't be hurt it waits on his edge instead, where
+-- the 8 sides make a 3x3 with him and none is in another's way. else, with no
+-- side: the next tile downhill, ties toward the target (aim_x, aim_y in px, on
+-- tile ptx, pty). adjacent or unreached: at it
 function zombie_goal(z, ptx, pty, aim_x, aim_y)
+	local s = z.spot
+	if s then
+		local k = spot_ring
+		if z.close then k = hurt + dash_t > 0 and not decoy and 8 or 7 end
+		local sx, sy = aim_x + s[1] * k, aim_y + s[2] * k
+		if abs(z.x - sx) + abs(z.y - sy) <= 3 then z.close = true end
+		return sx, sy
+	end
 	local tx, ty = mid_tile(z.x, z.y)
 	local here = flow[tx + ty * 16]
 	if not here or here <= 1 then return aim_x, aim_y end
@@ -606,9 +673,11 @@ function update_zombies()
 		flow_at = ptx + pty * 16
 		build_flow(ptx, pty)
 	end
+	take_spots(aim_x, aim_y)
 
 	for i = 1, #zombies do
 		local z = zombies[i]
+		if z.lost > 0 then z.lost -= 1 end
 
 		-- pushed by a hit, one axis at a time so a wall stops it. clamped too:
 		-- box_free can't see past the screen, and doors aren't solid. before
@@ -661,6 +730,9 @@ function update_zombies()
 
 		local d = max(abs(z.x - wasx), abs(z.y - wasy))
 		z.walk_t = d > 0 and (z.walk_t + d) % (walk_hold * #walk_cycle) or 0
+		-- no headway toward its side, held by a wall or by others in the way:
+		-- it walks the field for a while. not while it waits at his edge
+		if z.spot and d < .1 and sp > 0 and hurt + dash_t == 0 then z.lost = spot_lost end
 	end
 end
 
