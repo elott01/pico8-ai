@@ -11,12 +11,14 @@ function _init()
 	-- load() puts it back for the hub, whose menus scroll on a held key
 	poke(0x5f5c, 255)
 
-	-- ex,ey: arrival. home right, deeper left; lock: shut until spent
+	-- ex,ey: arrival. home right, deeper left; lock: shut until spent. both
+	-- lock, so once in he prunes the room or dies, and each one cleared is the
+	-- choice: home with the purse, or deeper with it at risk
 	room = {mx = 0, my = 0, ex = 112, ey = 64,
-		doors = {{tx = 15, ty = 8, act = go_home}, {tx = 0, ty = 8, lock = true, act = descend}}}
+		doors = {{tx = 15, ty = 8, lock = true, act = go_home}, {tx = 0, ty = 8, lock = true, act = descend}}}
 
-	token_alive = false
-
+	-- a token is a drop (kind 32) that shines: a 6px coin in the middle of its
+	-- 8x8, picked up by the whole tile
 	token_frames = 10	-- sprites 33..42
 	token_hold = 2		-- frames per shine frame
 	token_pause = 70	-- frames between glints
@@ -48,11 +50,17 @@ function _update()
 	if flash_t > 0 then flash_t -= 1 end
 	if ring_t > 0 then ring_t -= 1 end
 
-	-- pruned ones finish dissolving even if he's died meanwhile
+	-- pruned ones finish dissolving even if he's died meanwhile, and their
+	-- batch's count rising
 	for z in all(dying) do
 		z.t += 1
 		if z.t >= 2 + dissolve_frames then del(dying, z) end
 	end
+	for p in all(pops) do
+		p.t += 1
+		if p.t >= pop_frames then del(pops, p) end
+	end
+	if batch_t > 0 then batch_t -= 1 end
 
 	if not alive then
 		-- the wait ends only with 🅾️ up, so a press made while dying never
@@ -154,14 +162,6 @@ function _update()
 	update_pull()
 	update_ring()
 	update_decoy()
-
-	if token_alive and hit(x, y, token_x, token_y) then
-		tokens = min(tokens + 1, token_max)
-		tokens_left -= 1
-		spawn_wave(token_wakes)
-		if tokens_left > 0 then spawn_token() else token_alive = false end
-	end
-
 	take_drops()
 
 	-- the flash ticks here, not in update_zombies, which stops for plan mode
@@ -189,13 +189,26 @@ function _update()
 
 	update_pending()
 	update_zombies()
-	update_locks()
+	update_room()
 end
 
 function _draw()
 	cls()
 	draw_hud()
 	map(room.mx, room.my, 0, 0, 16, 16)
+	-- drops lie on the floor, under everyone. tinted to the bar they fill;
+	-- tokens shine instead
+	for d in all(drops) do
+		local k = d.kind
+		if k == 32 then
+			local f = token_t \ token_hold
+			if f < token_frames then k += 1 + f end
+		else
+			pal(7, k == 13 and health_col or stamina_col)
+		end
+		spr(k, d.x, d.y)
+		pal()
+	end
 	for z in all(dying) do
 		draw_dying(z)
 	end
@@ -218,15 +231,11 @@ function _draw()
 	for z in all(zombies) do
 		draw_zombie(z)
 	end
-	-- tinted to the bar they fill
-	for d in all(drops) do
-		pal(7, d.kind == 13 and health_col or stamina_col)
-		spr(d.kind, d.x, d.y)
-		pal()
-	end
-	if token_alive then
-		local f = token_t \ token_hold
-		spr(f < token_frames and 33 + f or 32, token_x, token_y)
+	-- a batch's count, over everything, shadowed so tokens behind can't hide it
+	for p in all(pops) do
+		local s, py = "x"..p.n, p.y - p.t \ 4
+		print(s, p.x + 1, py + 1, 0)
+		print(s, p.x, py, 10)
 	end
 
 	if alive and banner_t > 0 then centre(banner_msg, 60, 7) end
@@ -268,13 +277,30 @@ function mid_tile(px, py)
 	return (px + 4) \ 8, (py + 4) \ 8
 end
 
+-- batching: a prune within batch_window frames of the last joins its batch,
+-- and the nth of a batch drops n tokens, up to batch_max. the window starts
+-- again at each, so a batch runs while he keeps pruning
+batch_window = 30
+batch_max = 3
+pop_frames = 24		-- the "x2" over a batched prune: frames up, 1px every 4
+
 -- every prune goes through here: a swing that takes the last hp, or the beam.
--- it leaves as it was, holes and all, to dissolve
+-- it leaves as it was, holes and all, to dissolve, its tokens where it was
 function prune(z)
 	del(zombies, z)
 	pruned += 1
 	z.t = 0
 	add(dying, z)
+	batch = batch_t > 0 and batch + 1 or 1
+	batch_t = batch_window
+	-- 4px apart, so a batch's 6px coins read as so many coins, not a bar, and
+	-- inside the outer walls: one half over a door hid it
+	local n = min(batch, batch_max)
+	for i = 1, n do
+		add(drops, {x = mid(8, z.x + (i - 1) * 4 - (n - 1) * 2, 112), y = z.y, kind = 32})
+	end
+	-- kept clear of the hud as it rises, and its shadow off the right wall
+	if n > 1 then add(pops, {x = min(z.x + 1, 111), y = max(z.y - 6, 14), t = 0, n = n}) end
 end
 
 dissolve_frames = 8	-- after two frames white
@@ -394,11 +420,14 @@ function drop_from(tx, ty)
 	end
 end
 
--- only picked up when it would help
+-- a token always, the rest only when it would help
 function take_drops()
 	for d in all(drops) do
 		if hit(x, y, d.x, d.y) then
-			if d.kind == 13 and health < health_max then
+			if d.kind == 32 then
+				tokens = min(tokens + 1, token_max)
+				del(drops, d)
+			elseif d.kind == 13 and health < health_max then
 				health += 1
 				del(drops, d)
 			elseif d.kind == 14 and stamina < stamina_max then
@@ -422,11 +451,6 @@ function floor_tiles()
 		if flow[i] and not is_door(tile_xy(i)) then add(t, i) end
 	end
 	return t
-end
-
-function spawn_token()
-	token_x, token_y = tile_xy(rnd(floor_tiles()))
-	token_alive, token_pull = true, false
 end
 
 -- zombie bodies 17-19 share the knight's feet row, so his steps fit
@@ -845,58 +869,68 @@ function descend()
 	enter_battle()
 end
 
--- depth dials. each token taken wakes token_wakes more
-function room_wave(d) return min(d, spawn_cap) end
-function room_tokens(d) return 2 + d end
-token_wakes = 1
+-- depth dials. a room is waves of dead weights, each landing when the last
+-- is down to one. its tokens are theirs, batched (prune)
+function room_waves(d) return 2 + d \ 3 end
+function wave_size(d) return 2 + d \ 4 end
 
 -- 1 at depths 1-2, then one more every 3 depths. capped at the top attack
 -- tier's damage, so that tier always prunes in one hit
 function zombie_hp(d) return min(1 + d \ 3, tier_max + 1) end
 
 function enter_battle()
-	zombies, pending, dying = {}, {}, {}
-	drops = {}
+	zombies, pending, dying, pops = {}, {}, {}, {}
+	drops, batch, batch_t = {}, 0, 0
 	-- a skill still running ends with the room it was used in, and so do a
 	-- charge and a dodge
-	beams, plan_t, decoy, ring_t, token_pull, charge, dash_t, trail = {}, 0, nil, 0, false, 0, 0, {}
+	beams, plan_t, decoy, ring_t, charge, dash_t, trail = {}, 0, nil, 0, 0, 0, {}
 	build_layout()
-	spawn_wave(room_wave(depth))
-	tokens_left = room_tokens(depth)
-	token_alive = false
-	if tokens_left > 0 then spawn_token() end
+	-- none left, so update_room lands the first wave this frame
+	waves_left = room_waves(depth)
 	show_banner("depth "..depth)
 end
 
-spawn_cap = 12		-- max opening wave
-spawn_clear = 40	-- px kept clear of the player (chebyshev)
+spawn_cap = 12		-- most at once, the flickering included
+wave_near = 4		-- tiles on foot from him a wave lands, at least
+wave_far = 7		-- and at most, where there's room
 spawn_warn = 45		-- frames a dead weight flickers before it lands
 spawn_gap = 8		-- frames more for each after the first in a wave
 mark_col = 5
 
--- each one flickers where it will land first, so none appears without
--- warning, and a wave lands one by one. the cap counts them
+-- a wave lands round him, each one as far from the others as it can, so they
+-- come from every side and not from behind. each flickers where it will land
+-- first, so none appears without warning, and they land one by one. a wave is
+-- its pending entries, so a kind of dead weight can go in each later
 function spawn_wave(n)
-	-- far from you, spread out before doubling up. else the furthest tile
-	local clear, best, bd = {}, nil, -1
+	-- on foot from him, even with the subagent out: the next frame builds the
+	-- field back to whatever they're after
+	local ptx, pty = mid_tile(x, y)
+	build_flow(ptx, pty)
+	flow_at = nil
+	local ring, far, got = {}, {}, {}
 	for i in all(floor_tiles()) do
-		local px, py = tile_xy(i)
-		local d = max(abs(px - x), abs(py - y))
-		if d >= spawn_clear then add(clear, i) end
-		if d > bd then best, bd = i, d end
+		local d = flow[i]
+		if d >= wave_near then
+			add(far, i)
+			if d <= wave_far then add(ring, i) end
+		end
 	end
-	local pool = {}
+	if #ring < n then ring = far end
 	for k = 1, n do
-		if #zombies + #pending >= spawn_cap or not best then return end
-		if #pool == 0 then
-			for c in all(clear) do add(pool, c) end
+		if #zombies + #pending >= spawn_cap or #ring == 0 then return end
+		-- the tile furthest from the nearest already placed, ties at random
+		local b, bd = nil, -1
+		for i in all(ring) do
+			local d = 99
+			for j in all(got) do
+				d = min(d, max(abs(i % 16 - j % 16), abs(i \ 16 - j \ 16)))
+			end
+			d += rnd()
+			if d > bd then b, bd = i, d end
 		end
-		local i = best
-		if #pool > 0 then
-			i = rnd(pool)
-			del(pool, i)
-		end
-		local px, py = tile_xy(i)
+		add(got, b)
+		del(ring, b)
+		local px, py = tile_xy(b)
 		add(pending, {x = px, y = py, t = spawn_warn + (k - 1) * spawn_gap})
 	end
 end
@@ -925,12 +959,17 @@ function draw_mark(p)
 	end
 end
 
--- a lock door is shut until the room is spent, the flickering included. set
--- every frame
+-- the next wave lands when the last is down to one, the flickering included.
+-- the room is spent when there's none left to land and the last is pruned,
+-- and the lock doors open. they're set every frame
 door_open, door_locked = 133, 135
 
-function update_locks()
-	local spent = tokens_left == 0 and #zombies == 0 and #pending == 0
+function update_room()
+	if waves_left > 0 and #zombies + #pending <= 1 then
+		waves_left -= 1
+		spawn_wave(wave_size(depth))
+	end
+	local spent = waves_left == 0 and #zombies + #pending == 0
 	for d in all(room.doors) do
 		if d.lock then
 			mset(room.mx + d.tx, room.my + d.ty, spent and door_open or door_locked)
@@ -1030,16 +1069,13 @@ end
 
 grep_speed = 6		-- px a frame: a room in about two thirds of a second
 
--- the token and every drop fly to him, over walls, and he picks them up as if
--- he'd walked there: the token still wakes its dead weight. with nothing
--- there, nothing moves, but it's still paid for
+-- every drop, tokens too, flies to him, over walls, and he picks them up as if
+-- he'd walked there. with nothing there, nothing moves, but it's still paid for
 function grep()
-	token_pull = token_alive
 	for d in all(drops) do d.pull = true end
 end
 
 function update_pull()
-	if token_pull then token_x, token_y = pull_to(token_x, token_y) end
 	for d in all(drops) do
 		if d.pull then d.x, d.y, d.pull = pull_to(d.x, d.y) end
 	end
@@ -1057,7 +1093,7 @@ plan_frames = 60	-- frames frozen
 plan_warn = 15		-- the last of them, blinking
 plan_pal = split"1,5,13,5,5,6,7,5,9,5"	-- body 3 to lavender, the rest dark
 
--- every dead weight freezes, and any that wake. one that's frozen can't hurt.
+-- every dead weight freezes, and any that land. one that's frozen can't hurt.
 -- again, the freeze starts over
 function plan_mode()
 	plan_t = plan_frames
@@ -1068,7 +1104,7 @@ decoy_warn = 15		-- the last of them, blinking
 decoy_pal = split"1,2,3,4,4,9,10"	-- the knight's 5, 6 and 7 in claude's orange
 
 -- a copy of him, in the pose he's in, where he stands. dead weights go for it
--- instead, even ones that wake meanwhile, and drain it. it doesn't shield him.
+-- instead, even ones that land meanwhile, and drain it. it doesn't shield him.
 -- there's one copy on loan: again, a new one takes the old one's place
 function subagent()
 	decoy = {x = x, y = y, t = decoy_frames, body = bodies[facing], fx = facing == "side" and flipx}
@@ -1479,14 +1515,14 @@ __gfx__
 0333333000044430034344300344343000cc0000dd7dd7dd0b0000b0009a99000666640000000000000000000000000000000700006666000000000000000000
 033333300004400000044000000440000c0cc0000dddddd000bbbb00090990900000044000000000000000000000000000000700006460000000000000000000
 03333330005005000050050000500500c000000000dddd00000bb000004004000000004400000000000000000000000000000700054845000000000000000000
-00aaaa00007aaa000077aa0000a77a0000aa770000aaaa0000aaaa0000aaaa0000aaaa0000aaaa0000aaaa000000000000766600000700000000000000000000
-0aa99aa007a99aa007799aa00a779aa00aa77aa00aa997700aa99a700aa99aa00aa99aa00aa99aa00aa99aa00000000000666600000700000000000000000000
-aa9aa9aa7a9aa9aa779aa9aaa77aa9aaaa77a9aaaa9a77aaaa9aa77aaa9aa977aa9aa9aaaa9aa9aaaa9aa9aa0000000000666600000700000000000000000000
-aa9aa9aaaa9aa9aa7a9aa9aa779aa9aaa77aa9aaaa9779aaaa9a77aaaa9aa77aaa9aa977aa9aa9a7aa9aa9aa0000000000666640000700000000000000000000
-aa9aa9aaaa9aa9aaaa9aa9aa7a9aa9aa779aa9aaaa77a9aaaa9779aaaa9a77aaaa9aa77aaa9aa977aa9aa9aa0000000000055400000700000000000000000000
-aa9aa9aaaa9aa9aaaa9aa9aaaa9aa9aa7a9aa9aaa77aa9aaaa77a9aaaa9779aaaa9a77aaaa9aa77aaa9aa9a70000000006676600000000000000000000000000
-0aa99aa00aa99aa00aa99aa00aa99aa00aa99aa007a99aa00a799aa00a779aa00aa77aa00aa977a00aa99a700000000000066000000000000000000000000000
-00aaaa0000aaaa0000aaaa0000aaaa0000aaaa0000aaaa00007aaa00007aaa0000a7aa0000a77a0000aaa7000000000000500500000000000000000000000000
+00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000766600000700000000000000000000
+00aaaa00007aaa000077aa0000a77a0000aa770000aaa70000aaaa0000aaaa0000aaaa0000aaaa0000aaaa000000000000666600000700000000000000000000
+0aa99aa007a99aa007799aa00a779aa00aa77aa00aa977a00aa997700aa99a700aa99aa00aa99aa00aa99aa00000000000666600000700000000000000000000
+0a9aa9a00a9aa9a0079aa9a0077aa9a00a77a9a00a9779a00a9a77a00a9aa7700a9aa9700a9aa9a00a9aa9a00000000000666640000700000000000000000000
+0a9aa9a00a9aa9a00a9aa9a0079aa9a0077aa9a00a77a9a00a9779a00a9a77a00a9aa7700a9aa9700a9aa9a00000000000055400000700000000000000000000
+0aa99aa00aa99aa00aa99aa00aa99aa007a99aa007799aa00a779aa00aa77aa00aa977a00aa997700aa99a700000000006676600000000000000000000000000
+00aaaa0000aaaa0000aaaa0000aaaa0000aaaa0000aaaa00007aaa000077aa0000a77a0000aa770000aaa7000000000000066000000000000000000000000000
+00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000500500000000000000000000000000
 00676660006766600067666000676660006766600076660000766600000000000000000000000000000000000000000000000000000000000000000000000000
 00655550006555500065555000655550006555500055550000555500000000000000000000000000000000000000000000000000000000000000000000000000
 00666560006665600066656000666560006665600065560000655600000000000000000000000000000000000000000000000000000000000000000000000000
