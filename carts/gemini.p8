@@ -952,7 +952,7 @@ skill_shop = {
 	 "makes some room. everything's still there, just further off."},
 	{25, "a copy of you they chase.",
 	 "i don't keep agents myself. this one's a copy of you, on loan."},
-	{10, "pulls tokens to you.",
+	{10, "pulls every drop to you, hurting on the way.",
 	 "finds it and brings it here. saves you the walk!"},
 }
 skills_prompt = "skills are just instructions. one fits in your head at a time."

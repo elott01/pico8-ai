@@ -312,8 +312,9 @@ hit_daze = 8		-- frames it stands once the push ends
 
 -- n damage, the way a swing hurts a crate. one that's left shows more holes,
 -- flashes, and the blade pushes it back. a frozen one isn't pushed: it would go
--- when it thawed
-function hurt_zombie(z, n)
+-- when it thawed. nor is one grep's drops hurt (still): they fly at him, so a
+-- push along them would throw it onto him
+function hurt_zombie(z, n, still)
 	z.hp -= n
 	if z.hp <= 0 then
 		prune(z)
@@ -322,7 +323,7 @@ function hurt_zombie(z, n)
 	-- one hit from pruned is always the most holes, whatever it started with
 	z.holes = hole_n[tier_max + 1 - z.hp]
 	z.flash = hit_flash
-	if plan_t == 0 then
+	if plan_t == 0 and not still then
 		local dx, dy = sword_ofs()
 		z.kx, z.ky, z.kb = dx / 8, dy / 8, kb_frames
 		z.daze = max(z.daze, kb_frames + hit_daze)
@@ -423,7 +424,8 @@ end
 -- a token always, the rest only when it would help
 function take_drops()
 	for d in all(drops) do
-		if hit(x, y, d.x, d.y) then
+		-- not on its way past him to a match
+		if not d.to and hit(x, y, d.x, d.y) then
 			if d.kind == 32 then
 				tokens = min(tokens + 1, token_max)
 				del(drops, d)
@@ -1069,24 +1071,54 @@ end
 
 grep_speed = 6		-- px a frame: a room in about two thirds of a second
 
--- every drop, tokens too, flies to him, over walls, and he picks them up as if
--- he'd walked there. with nothing there, nothing moves, but it's still paid for
+-- every drop, tokens too, flies to him, over walls and crates, and he picks
+-- them up as if he'd walked there. it seeks a match first: each drop goes by
+-- a dead weight (to), the nearest him that no other drop has, or once every
+-- one has a drop, the nearest. with nothing there, nothing moves, but it's
+-- still paid for
 function grep()
-	for d in all(drops) do d.pull = true end
-end
-
-function update_pull()
+	local taken = {}
 	for d in all(drops) do
-		if d.pull then d.x, d.y, d.pull = pull_to(d.x, d.y) end
+		d.pull, d.hits, d.to = true, {}
+		local bd = 999
+		for z in all(zombies) do
+			local k = max(abs(z.x - x), abs(z.y - y)) + (taken[z] or 0)
+			if k < bd then d.to, bd = z, k end
+		end
+		-- one with a drop counts as 500px further off
+		if d.to then taken[d.to] = 500 end
 	end
 end
 
--- a step toward him. the third value is false once it's arrived
-function pull_to(px, py)
-	local dx, dy = x - px, y - py
-	local d = max(abs(dx), abs(dy))
-	if d <= grep_speed then return x, y, false end
-	return px + dx / d * grep_speed, py + dy / d * grep_speed, true
+-- a pulled drop hurts each dead weight it passes through by 1, once (hits),
+-- as a swing hurts each once: at 6px a frame it overlaps one for two frames or
+-- more. 1, not the attack tier: claude's skills take none of gem-in-eye's
+-- upgrades. once it's hurt its match, or the match is pruned (t), it comes to
+-- him. what it prunes drops tokens that stay where they fall
+function update_pull()
+	for d in all(drops) do
+		if d.pull then
+			local t = d.to
+			if t and (d.hits[t] or t.t) then t, d.to = nil end
+			-- a step toward its match, or him. reaching him ends the pull
+			local tx, ty = x, y
+			if t then tx, ty = t.x, t.y end
+			local dx, dy = tx - d.x, ty - d.y
+			local k = max(abs(dx), abs(dy))
+			if k <= grep_speed then
+				d.x, d.y, d.pull = tx, ty, t
+			else
+				d.x += dx / k * grep_speed
+				d.y += dy / k * grep_speed
+			end
+			for z in all(zombies) do
+				if not d.hits[z] and hit(d.x, d.y, z.x, z.y) then
+					d.hits[z] = true
+					hurt_zombie(z, 1, true)
+				end
+			end
+		end
+	end
 end
 
 plan_frames = 60	-- frames frozen
