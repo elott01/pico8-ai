@@ -187,7 +187,7 @@ Two ordering rules keep it correct:
 
 5. **Server does the real work.** [api/move.ts](../api/move.ts): same-origin check, rate
    limit, board validation, then `askGemini` — quota reservation *inside* the retry loop,
-   JSON-mode generation at temp 0.1, up to 3 attempts on 503/429, plus one correction retry
+   JSON-mode generation, up to 3 attempts on 503/429, plus one correction retry
    if the model names an occupied cell. Returns
    `{move, winMove, blockMove, lines, commentary}`.
 
