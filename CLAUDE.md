@@ -171,9 +171,10 @@ Breaking any of these fails silently, so verify them when touching the relevant 
   `skill_shop` rows and the icons (sprite 19 + id) all go by position, and so do `skills` (a
   bitmask) and `skill` in `carry`. Add a skill at the end of all four together, and never remove
   one from the middle. `skill_fx` in the dungeon is keyed by name instead, so a skill sold without
-  an effect fails `tests/skills.test.ts` rather than firing another's. An effect returns false to
-  refuse, which costs nothing. Effects live only in the dungeon: the hub is short of tokens, and
-  in the lore skills don't run on main.
+  an effect fails `tests/skills.test.ts` rather than firing another's. A full charge (a held ❎)
+  always fires and always costs, even with nothing to act on: an effect run again starts over, or
+  adds another (zero-shot's beams), and never refuses. Effects live only in the dungeon: the hub is
+  short of tokens, and in the lore skills don't run on main.
 
 ## Gotchas
 

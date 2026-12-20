@@ -31,10 +31,10 @@ export const STASH_CAPS: readonly number[] = [10, 20, 40, 80];
 
 export const VERDICTS: readonly Verdict[] = ['impressed', 'neutral', 'unimpressed'];
 
-/** What each upgrade does, as of the cart on 2026-11-26. Armor really does nothing yet. */
+/** What each upgrade does, as of the cart on 2026-11-28. Armor really does nothing yet. */
 const EFFECT: Record<ShopItem, string> = {
   vitality: '+1 health bar per tier, on a base of 3',
-  stamina: '+1 stamina bar per tier, on a base of 3. each sword swing costs 1 stamina; 1 comes back every 1.5 seconds',
+  stamina: '+1 stamina bar per tier, on a base of 3. sword swings are free; stamina pays only for the dodge, 1 a use, and the skills claude sells, 2 or 3 a use. 1 comes back every 1.5 seconds',
   armor: 'does nothing yet. owned tiers can only be worn as a look',
   attack: 'each tier adds 1 damage to a sword swing, so crates break and dead weights die in fewer swings. dead weights take more swings the deeper the agent goes',
   stash: 'raises the stash chest from 10 to 20, 40, then 80 tokens. each tier is a new chest, and any owned one can be set out as a look',
@@ -223,9 +223,9 @@ export function buildTalkPrompt(req: TalkRequest, opts: TalkPromptOptions = {}):
     '',
     'THE WORLD',
     '- The hub is the "main branch": safe ground, with your shop, Claude, a stash chest and a stat board.',
-    '- A run starts at depth 1. Each room locks until every token is collected and every dead weight pruned, then',
-    '  opens a door one level deeper. Deeper rooms hold more tokens and more dead weights, and collecting a token',
-    '  wakes another dead weight. The agent can walk back to the hub at any time, keeping its purse.',
+    '- A run starts at depth 1. Dead weights come at the agent in waves, and both of a room\'s doors stay locked',
+    '  until every wave is pruned. Then the agent chooses: a door one level deeper, or the door back to the hub,',
+    '  keeping its purse. Deeper rooms hold more waves, bigger ones, and more tokens.',
     '- Dying is a rollback: back to the hub, rollbacks +1, the purse is lost, everything else is kept.',
     '- Nothing is saved. Reloading the game resets every stat.',
     '- Upgrades cost 10, 20 and 40 tokens for tiers 1, 2 and 3.',

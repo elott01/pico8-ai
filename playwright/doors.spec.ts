@@ -6,8 +6,10 @@
 // export doesn't hold, or a cart crashing as it arrives, would pass everything else. There are
 // two ways home, walking out and dying, and they are separate code paths, so each has a test.
 //
-// Unlike the other files, this one starts the cart and plays it. Each dungeon door is beside
-// where you arrive, so holding one direction is enough. PICO-8's web runtime logs every cart it runs
+// Unlike the other files, this one starts the cart and plays it. Each door is beside where you
+// arrive, so holding one direction is enough, except the dungeon's way home: it stays locked until
+// the room is cleared, so the knight has to fight depth 1 first (clearAndWalkHome). PICO-8's web
+// runtime logs every cart it runs
 // (`run_cart current_filename: <cart>.p8`) just after the param that load() handed it
 // (`param_str_pending: ...`), so the switches and the run they carry are read off the console.
 // If a PICO-8 update stops logging that, this fails rather than passing.
@@ -35,7 +37,9 @@ const carry = /^carry = split"([^"]+)"/m.exec(hub)![1]!.split(',');
 const LEFT = 1 << 0;
 const RIGHT = 1 << 1;
 const UP = 1 << 2;
+const DOWN = 1 << 3;
 const O = 1 << 4;
+const X = 1 << 5;
 
 type Run = { cart: string; param: string[] };
 
@@ -62,6 +66,16 @@ const hold = (page: Page, buttons: number) =>
     (cart as unknown as { pico8_buttons: number[] }).pico8_buttons[0] = b;
   }, buttons);
 
+/** The cart's screen, 128 x 128, one palette index a character, from 0 to f. */
+async function screen(page: Page): Promise<string> {
+  const url = await page
+    .locator('iframe')
+    .evaluate((frame: HTMLIFrameElement) =>
+      (frame.contentDocument!.getElementById('canvas') as HTMLCanvasElement).toDataURL(),
+    );
+  return readLabelPng(Buffer.from(url.split(',')[1]!, 'base64'));
+}
+
 // The shop draws its backdrop, the hub's sprites 128-255, over the top half of the screen. Its
 // left shelves are compared, which gem-in-eye never covers, so art edits don't break this. PICO-8
 // leaves the sheet's trailing blank rows out of the file, hence the padding
@@ -70,19 +84,49 @@ const backdrop = (x: number, y: number) => (gfx[64 + y] ?? '').padEnd(128, '0')[
 
 /** How much of the screen's top-left 32 x 64 shows the shop's backdrop, from 0 to 1. */
 async function backdropShare(page: Page): Promise<number> {
-  const url = await page
-    .locator('iframe')
-    .evaluate((frame: HTMLIFrameElement) =>
-      (frame.contentDocument!.getElementById('canvas') as HTMLCanvasElement).toDataURL(),
-    );
-  const screen = readLabelPng(Buffer.from(url.split(',')[1]!, 'base64'));
+  const shown = await screen(page);
   let same = 0;
-  for (let y = 0; y < 64; y++) for (let x = 0; x < 32; x++) if (screen[y * 128 + x] === backdrop(x, y)) same++;
+  for (let y = 0; y < 64; y++) for (let x = 0; x < 32; x++) if (shown[y * 128 + x] === backdrop(x, y)) same++;
   return same / (32 * 64);
+}
+
+/**
+ * The knight is dead: GAME OVER is up, in red (8) at 46,60. Its letters are 84 pixels, and a dead
+ * weight crossing that strip shows a few red ones at most, its eye.
+ */
+function gameOver(shown: string): boolean {
+  let red = 0;
+  for (let y = 60; y < 65; y++) for (let x = 46; x < 82; x++) if (shown[y * 128 + x] === '8') red++;
+  return red > 30;
+}
+
+// The dungeon's door home, at 120,64, is sprite 133 open and 135 locked (door_open, door_locked)
+const dungeon = readFileSync(new URL('../carts/gemini_dungeon.p8', import.meta.url), 'utf8');
+const dungeonGfx = /^__gfx__\n([\s\S]*?)^__/m.exec(dungeon)![1]!.split('\n');
+
+/** The dungeon's door home shows open: the room is cleared. */
+function homeOpen(shown: string): boolean {
+  let same = 0;
+  for (let j = 0; j < 8; j++) {
+    const row = (dungeonGfx[64 + j] ?? '').padEnd(128, '0');
+    for (let i = 0; i < 8; i++) if (shown[(64 + j) * 128 + 120 + i] === row[40 + i]) same++;
+  }
+  return same === 64;
 }
 
 // The candles flicker, a few of those pixels, so the shop shows a little under 1
 const inShop = async (page: Page) => (await backdropShare(page)) > 0.95;
+
+/** One press, as pressUntil presses: held 150ms, then let go 50ms. */
+async function press(page: Page, buttons: number) {
+  try {
+    await hold(page, buttons);
+    await page.waitForTimeout(150);
+  } finally {
+    await hold(page, 0);
+  }
+  await page.waitForTimeout(50);
+}
 
 /** Press `buttons`, on and off as pressUntil does, for `ms` or until `seen` says so. */
 async function pressFor(page: Page, buttons: number, ms: number, seen = async () => false): Promise<boolean> {
@@ -124,6 +168,47 @@ async function pressUntil(page: Page, runs: Run[], buttons: number, cart: string
   return arrived()!;
 }
 
+// Swings left, up and down in turn from beside the door home, which covers every side a dead weight
+// can stand on there, and steps right in between, against the door, so he stays by it
+const CLEAR = [LEFT | X, UP | X, RIGHT, DOWN | X];
+
+/**
+ * From beside the dungeon's door home, fight depth 1 until the door opens, and walk through it.
+ * Its dead weights come from every side, so this clears it most times, not every time: 17 runs in
+ * 20 on the cart before it shipped. If he dies, he rolls back to the hub, walks in again, and has
+ * another go. Returns the run that walked home.
+ */
+async function clearAndWalkHome(page: Page, runs: Run[], tries = 4): Promise<Run> {
+  for (let t = 0; t < tries; t++) {
+    const before = runs.length;
+    // 🅾️ is never pressed here, so a load of the hub is the door, not a rollback
+    const home = () => runs.slice(before).find((r) => r.cart === 'gemini');
+    const deadline = Date.now() + 30_000;
+    // the room takes seconds, so looking every other press is often enough
+    let shown = '';
+    for (let k = 0; !homeOpen(shown) && !gameOver(shown); k++) {
+      if (Date.now() > deadline) throw new Error('depth 1 was neither cleared nor lost in 30s');
+      await press(page, CLEAR[k % CLEAR.length]!);
+      // level with the door as it opened, the step right went straight through
+      const walked = home();
+      if (walked) return walked;
+      if (k % 2) shown = await screen(page);
+    }
+    if (homeOpen(shown)) {
+      // The door is a gap his own height, so he only fits through level with it, and a hit has
+      // likely knocked him off that. Held against the wall he slides along it, and the frame he's
+      // level, right takes him in, since the walk tries across before up and down
+      for (const along of [UP, DOWN, UP]) {
+        if (await pressFor(page, RIGHT | along, 2_500, async () => !!home())) return home()!;
+      }
+      throw new Error('depth 1 was cleared, but he never got through the door home');
+    }
+    await pressUntil(page, runs, O, 'gemini');
+    await pressUntil(page, runs, LEFT, 'gemini_dungeon');
+  }
+  throw new Error(`the knight died in depth 1 ${tries} times`);
+}
+
 /** Load the page, start Gem-in-Eye, and wait for the hub. Returns the runs as they come in. */
 async function startHub(page: Page): Promise<Run[]> {
   const runs = watchRuns(page);
@@ -142,13 +227,15 @@ test.describe('gem-in-eye doors', () => {
   // The touch project runs the same WebKit as the webkit project, so it would add nothing
   test.skip(({ isMobile }) => !!isMobile, 'duplicate engine coverage — see the webkit project');
 
-  test('the knight walks into the dungeon, home, and back in, carrying the run', async ({ page }) => {
-    test.setTimeout(60_000);
+  test('the knight walks into the dungeon, clears it, walks home, and back in, carrying the run', async ({ page }) => {
+    // a try at depth 1 takes about 7s, and a death adds a rollback and a walk back in
+    test.setTimeout(150_000);
     const runs = await startHub(page);
 
-    // The dungeon door is on the hub's left; the way home is on the dungeon's right
+    // The dungeon door is on the hub's left; the way home is on the dungeon's right, locked until
+    // the room is cleared
     const down = await pressUntil(page, runs, LEFT, 'gemini_dungeon');
-    const home = await pressUntil(page, runs, RIGHT, 'gemini');
+    const home = await clearAndWalkHome(page, runs);
     const again = await pressUntil(page, runs, LEFT, 'gemini_dungeon');
 
     // Entering the dungeon starts a run at depth 1. The dungeon hands that home, and the hub,
@@ -165,10 +252,10 @@ test.describe('gem-in-eye doors', () => {
     const runs = await startHub(page);
     await pressUntil(page, runs, LEFT, 'gemini_dungeon');
 
-    // The knight stands still. Depth 1 wakes one dead weight at least 40px off, which walks over
-    // and takes his three hearts in a few seconds. 🅾️ fires a skill while he's alive, and he has
-    // none, so it's pressed from the start. The death screen ignores it for half a second and
-    // until it comes up, so the first press after that rolls back. With no direction held, only
+    // The knight never swings. Depth 1's first wave, two dead weights, lands round him and takes
+    // his three hearts in a few seconds. 🅾️ only dodges while he's alive, so it's pressed from the
+    // start. The death screen ignores it for half a second and until it comes up, so the first
+    // press after that rolls back. With no direction held, and the door home locked anyway, only
     // dying can load the hub
     const rollback = await pressUntil(page, runs, O, 'gemini', 45_000);
     const again = await pressUntil(page, runs, LEFT, 'gemini_dungeon');

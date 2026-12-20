@@ -7,12 +7,18 @@ __lua__
 function _init()
 	init_shared()
 
-	-- ex,ey: arrival. home right, deeper left; lock: shut until spent
+	-- btnp never repeats here, so a held ❎ swings once, not every 4 frames.
+	-- load() puts it back for the hub, whose menus scroll on a held key
+	poke(0x5f5c, 255)
+
+	-- ex,ey: arrival. home right, deeper left; lock: shut until spent. both
+	-- lock, so once in he prunes the room or dies, and each one cleared is the
+	-- choice: home with the purse, or deeper with it at risk
 	room = {mx = 0, my = 0, ex = 112, ey = 64,
-		doors = {{tx = 15, ty = 8, act = go_home}, {tx = 0, ty = 8, lock = true, act = descend}}}
+		doors = {{tx = 15, ty = 8, lock = true, act = go_home}, {tx = 0, ty = 8, lock = true, act = descend}}}
 
-	token_alive = false
-
+	-- a token is a drop (kind 32) that shines: a 6px coin in the middle of its
+	-- 8x8, picked up by the whole tile
 	token_frames = 10	-- sprites 33..42
 	token_hold = 2		-- frames per shine frame
 	token_pause = 70	-- frames between glints
@@ -26,6 +32,12 @@ function _init()
 	-- frames left of a push from a hit (see throw_back)
 	push_t = 0
 
+	-- frames ❎ has been held since the press that swung, or 0 (see the ❎ block)
+	charge = 0
+
+	-- frames since 🅾️'s dodge began, or 0 (see dodge), and the copies it left
+	dash_t, trail = 0, {}
+
 	find_layouts()
 
 	arrive()
@@ -38,14 +50,21 @@ function _update()
 	if flash_t > 0 then flash_t -= 1 end
 	if ring_t > 0 then ring_t -= 1 end
 
-	-- pruned ones finish dissolving even if he's died meanwhile
+	-- pruned ones finish dissolving even if he's died meanwhile, and their
+	-- batch's count rising
 	for z in all(dying) do
 		z.t += 1
 		if z.t >= 2 + dissolve_frames then del(dying, z) end
 	end
+	for p in all(pops) do
+		p.t += 1
+		if p.t >= pop_frames then del(pops, p) end
+	end
+	if batch_t > 0 then batch_t -= 1 end
 
 	if not alive then
-		-- the wait ends only with 🅾️ up, since btnp repeats while it's held
+		-- the wait ends only with 🅾️ up, so a press made while dying never
+		-- rolls back. btnp doesn't repeat here either (_init)
 		if dead_t > 0 then
 			frame = 0	-- the prompt's blink starts lit as the wait ends
 			if dead_t > 1 or not btn(🅾️) then dead_t -= 1 end
@@ -55,36 +74,81 @@ function _update()
 		return
 	end
 
-	-- thrown back by a hit, he can't walk until he lands
+	-- the dodge's clock: it moves him for #dash_steps frames, and he's
+	-- untouchable for dash_grace more. its copies fade meanwhile
+	if dash_t > 0 then dash_t = (dash_t + 1) % (#dash_steps + dash_grace + 1) end
+	for g in all(trail) do
+		g.t += 1
+		if g.t > #dash_fade then del(trail, g) end
+	end
+	-- 🅾️ dodges, for 1 stamina: not while he's thrown back, nor until the last
+	-- dodge is over
+	if btnp(🅾️) and push_t == 0 and dash_t == 0 and enough(1) then
+		stamina -= 1
+		dodge()
+	end
+	local dashing = dash_t > 0 and dash_t <= #dash_steps
+
+	-- thrown back by a hit, he can't walk until he lands, nor while he dashes.
+	-- nor while he swings: he stands to swing, as zelda's link does, so mashing
+	-- roots him. charging, once the press's swing is over, he walks, still
+	-- facing where he swung
 	if push_t > 0 then
 		push_t -= 1
-		push_player()
-	else
+		shove(push_x, push_y, kb_speed)
+	elseif dashing then
+		-- a copy of him left every other step, where he was
+		if dash_t % 2 == 1 then
+			add(trail, {x = x, y = y, t = 1, b = bodies[facing], fx = facing == "side" and flipx})
+		end
+		shove(dash_x, dash_y, dash_steps[dash_t])
+	elseif attack == 0 or charge > 5 then
+		local f, fx = facing, flipx
 		move_player()
+		if charge > 0 then facing, flipx = f, fx end
 	end
 
 	local d = door_at(x + 4, y + 4)
 	if d then d.act(d) end
 
-	if btnp(❎) and enough(1) then
+	-- ❎ swings at once. a swing plays out: a press while the blade is out does
+	-- nothing, so the next can't land until the last one's push is over. his
+	-- feet stand too. held on, it charges the equipped skill (draw_charge); with
+	-- none, a hold is only this swing, or the blade would stay out for nothing.
+	-- not mid-dash
+	if btnp(❎) and attack == 0 and not dashing then
 		swing()
 		swing_n += 1
-		thrown = false
+		thrown, walk_t, charge = false, 0, skill > 0 and 1 or 0
 		hit_crate(attack_tier + 1, sword_box())
-	end
-
-	-- 🅾️ runs the equipped skill. an effect that can't fire returns false, so
-	-- a refused skill costs nothing
-	if btnp(🅾️) and skill > 0 and enough(skill_costs[skill])
-	and skill_fx[skill_names[skill]]() then
-		stamina -= skill_costs[skill]
+	elseif charge > 0 then
+		if btn(❎) then
+			-- the blade stays out. past the swing's 6 frames it hurts nothing,
+			-- and if stamina won't cover the skill, its bar says so then
+			charge += 1
+			attack = max(attack, 2)
+			if charge == 6 then
+				thrown = true
+				if skill > 0 then enough(skill_costs[skill]) end
+			end
+		else
+			-- let go of a full charge: the skill fires out of a swing, for show,
+			-- as zero-shot's always did, and costs its stamina, every time,
+			-- whether or not there's anything for it to do (owner, 2026-11-28)
+			if charge >= charge_frames and can_fire() then
+				skill_fx[skill_names[skill]]()
+				stamina -= skill_costs[skill]
+				attack, thrown = 6, true
+			end
+			charge = 0
+		end
 	end
 
 	tick_player()
 	token_t = (token_t + 1) % (token_frames * token_hold + token_pause)
 
-	-- zero-shot's swing is only a look: its beam does the hitting. the blade
-	-- is out for several frames, and hurts each dead weight once a swing
+	-- a release's swing is only a look: its skill does the work. the blade is
+	-- out for several frames, and hurts each dead weight once a swing
 	if attack > 0 and not thrown then
 		local sx, sy = sword_box()
 		for z in all(zombies) do
@@ -98,20 +162,12 @@ function _update()
 	update_pull()
 	update_ring()
 	update_decoy()
-
-	if token_alive and hit(x, y, token_x, token_y) then
-		tokens = min(tokens + 1, token_max)
-		tokens_left -= 1
-		spawn_wave(token_wakes)
-		if tokens_left > 0 then spawn_token() else token_alive = false end
-	end
-
 	take_drops()
 
 	-- the flash ticks here, not in update_zombies, which stops for plan mode
 	for z in all(zombies) do
 		if z.flash > 0 then z.flash -= 1 end
-		if hurt <= 0 and plan_t == 0 and hit(x, y, z.x, z.y) then
+		if hurt <= 0 and dash_t == 0 and plan_t == 0 and hit(x, y, z.x, z.y) then
 			health -= 1
 			hurt = 30
 			-- the killing hit doesn't throw him: he goes where he stands, as a
@@ -121,7 +177,9 @@ function _update()
 			if health <= 0 then
 				alive, dead_t, hurt, attack = false, rollback_delay, 0, 0
 			else
+				-- and loses his charge: charging in a crowd is a risk
 				throw_back(z)
+				charge = 0
 			end
 		end
 	end
@@ -131,20 +189,35 @@ function _update()
 
 	update_pending()
 	update_zombies()
-	update_locks()
+	update_room()
 end
 
 function _draw()
 	cls()
 	draw_hud()
 	map(room.mx, room.my, 0, 0, 16, 16)
+	-- drops lie on the floor, under everyone. tinted to the bar they fill;
+	-- tokens shine instead
+	for d in all(drops) do
+		local k = d.kind
+		if k == 32 then
+			local f = token_t \ token_hold
+			if f < token_frames then k += 1 + f end
+		else
+			pal(7, k == 13 and health_col or stamina_col)
+		end
+		spr(k, d.x, d.y)
+		pal()
+	end
 	for z in all(dying) do
 		draw_dying(z)
 	end
 	if alive then
 		if decoy then draw_decoy(decoy) end
+		draw_trail()
 		draw_player()
-		if beam then draw_beam(beam) end
+		draw_charge()
+		for b in all(beams) do draw_beam(b) end
 		-- /compact's ring grows out from him, and fades in a dither
 		if ring_t > 0 then
 			fillp(ring_t < 3 and 0x5a5a or 0)
@@ -158,15 +231,11 @@ function _draw()
 	for z in all(zombies) do
 		draw_zombie(z)
 	end
-	-- tinted to the bar they fill
-	for d in all(drops) do
-		pal(7, d.kind == 13 and health_col or stamina_col)
-		spr(d.kind, d.x, d.y)
-		pal()
-	end
-	if token_alive then
-		local f = token_t \ token_hold
-		spr(f < token_frames and 33 + f or 32, token_x, token_y)
+	-- a batch's count, over everything, shadowed so tokens behind can't hide it
+	for p in all(pops) do
+		local s, py = "x"..p.n, p.y - p.t \ 4
+		print(s, p.x + 1, py + 1, 0)
+		print(s, p.x, py, 10)
 	end
 
 	if alive and banner_t > 0 then centre(banner_msg, 60, 7) end
@@ -184,8 +253,8 @@ function go_home()
 	go("gemini.p8")
 end
 
--- frames the death screen ignores 🅾️. it also fires skills, so a player can
--- die mid-press
+-- frames the death screen ignores 🅾️, so a press from the fight he died in
+-- doesn't roll back
 rollback_delay = 15
 
 -- dying drops the purse (tokens). the stash is safe
@@ -208,13 +277,30 @@ function mid_tile(px, py)
 	return (px + 4) \ 8, (py + 4) \ 8
 end
 
+-- batching: a prune within batch_window frames of the last joins its batch,
+-- and the nth of a batch drops n tokens, up to batch_max. the window starts
+-- again at each, so a batch runs while he keeps pruning
+batch_window = 30
+batch_max = 3
+pop_frames = 24		-- the "x2" over a batched prune: frames up, 1px every 4
+
 -- every prune goes through here: a swing that takes the last hp, or the beam.
--- it leaves as it was, holes and all, to dissolve
+-- it leaves as it was, holes and all, to dissolve, its tokens where it was
 function prune(z)
 	del(zombies, z)
 	pruned += 1
 	z.t = 0
 	add(dying, z)
+	batch = batch_t > 0 and batch + 1 or 1
+	batch_t = batch_window
+	-- 4px apart, so a batch's 6px coins read as so many coins, not a bar, and
+	-- inside the outer walls: one half over a door hid it
+	local n = min(batch, batch_max)
+	for i = 1, n do
+		add(drops, {x = mid(8, z.x + (i - 1) * 4 - (n - 1) * 2, 112), y = z.y, kind = 32})
+	end
+	-- kept clear of the hud as it rises, and its shadow off the right wall
+	if n > 1 then add(pops, {x = min(z.x + 1, 111), y = max(z.y - 6, 14), t = 0, n = n}) end
 end
 
 dissolve_frames = 8	-- after two frames white
@@ -226,8 +312,9 @@ hit_daze = 8		-- frames it stands once the push ends
 
 -- n damage, the way a swing hurts a crate. one that's left shows more holes,
 -- flashes, and the blade pushes it back. a frozen one isn't pushed: it would go
--- when it thawed
-function hurt_zombie(z, n)
+-- when it thawed. nor is one grep's drops hurt (still): they fly at him, so a
+-- push along them would throw it onto him
+function hurt_zombie(z, n, still)
 	z.hp -= n
 	if z.hp <= 0 then
 		prune(z)
@@ -236,7 +323,7 @@ function hurt_zombie(z, n)
 	-- one hit from pruned is always the most holes, whatever it started with
 	z.holes = hole_n[tier_max + 1 - z.hp]
 	z.flash = hit_flash
-	if plan_t == 0 then
+	if plan_t == 0 and not still then
 		local dx, dy = sword_ofs()
 		z.kx, z.ky, z.kb = dx / 8, dy / 8, kb_frames
 		z.daze = max(z.daze, kb_frames + hit_daze)
@@ -258,12 +345,48 @@ function throw_back(z)
 	z.daze = max(z.daze, kb_frames + hit_daze)
 end
 
--- one axis at a time, as theirs is. a door stops it too, or a hit by the
--- entrance could throw him home
-function push_player()
-	local nx, ny = x + push_x * kb_speed, y + push_y * kb_speed
+-- moves him s px along dx,dy, for a push or a dash: one axis at a time, as
+-- theirs is. a door stops it too, or a hit by the entrance could throw him
+-- home, and a dash by it take him there
+function shove(dx, dy, s)
+	local nx, ny = x + dx * s, y + dy * s
 	if box_free(nx, y) and not is_door(nx + 4, y + 4) then x = nx end
 	if box_free(x, ny) and not is_door(x + 4, ny + 4) then y = ny end
+end
+
+-- 🅾️'s dodge (2n step 4): two tiles in a fifth of a second, px a frame, in
+-- whole px so he fits one-tile gaps, through dead weights. walls, crates and
+-- doors stop it, as they stop a push
+dash_steps = split"3,3,3,3,2,2"
+-- frames he stays untouchable after, to step off a dead weight it ended on: he
+-- walks a px a frame, and one is 8 wide
+dash_grace = 8
+-- its copies' colours by age, grey to dark blue
+dash_fade = split"6,6,5,5,1,1,1,1"
+
+-- the way the d-pad points, diagonals too, or with none held the way he
+-- faces. it cuts a swing short, and keeps a charge, whose held blade stays out
+function dodge()
+	dash_x, dash_y = 0, 0
+	for p in all(pads) do
+		if btn(p[1]) then dash_x += p[2] dash_y += p[3] end
+	end
+	if dash_x == 0 and dash_y == 0 then
+		dash_x, dash_y = sword_ofs()
+		dash_x, dash_y = dash_x / 8, dash_y / 8
+	end
+	dash_t, thrown = 1, true
+	if charge == 0 then attack = 0 end
+end
+
+-- afterimages, under him and the dead weights, in one flat colour each
+function draw_trail()
+	for g in all(trail) do
+		flat(dash_fade[g.t])
+		draw_rows(g.b, g.x, g.y, g.fx, 0, 7)
+		draw_rows(48, g.x, g.y, g.fx, 7, 1)
+	end
+	pal()
 end
 
 -- the tile id is the damage state. a swing adds attack_tier + 1, and a beam
@@ -298,11 +421,15 @@ function drop_from(tx, ty)
 	end
 end
 
--- only picked up when it would help
+-- a token always, the rest only when it would help
 function take_drops()
 	for d in all(drops) do
-		if hit(x, y, d.x, d.y) then
-			if d.kind == 13 and health < health_max then
+		-- not on its way past him to a match
+		if not d.to and hit(x, y, d.x, d.y) then
+			if d.kind == 32 then
+				tokens = min(tokens + 1, token_max)
+				del(drops, d)
+			elseif d.kind == 13 and health < health_max then
 				health += 1
 				del(drops, d)
 			elseif d.kind == 14 and stamina < stamina_max then
@@ -328,15 +455,10 @@ function floor_tiles()
 	return t
 end
 
-function spawn_token()
-	token_x, token_y = tile_xy(rnd(floor_tiles()))
-	token_alive, token_pull = true, false
-end
-
 -- zombie bodies 17-19 share the knight's feet row, so his steps fit
 function spawn_zombie(zx, zy)
 	add(zombies, {x = zx, y = zy, speed = 0.75, daze = 0, hp = zombie_hp(depth), holes = 0,
-		flash = 0, kb = 0, hit_by = 0, walk_t = 0, body = 17, side = true, flipx = false})
+		flash = 0, kb = 0, hit_by = 0, walk_t = 0, body = 17, side = true, flipx = false, lost = 0})
 end
 
 -- pruning zeroes weights, so a hit dead weight shows holes. x,y pairs in the
@@ -461,9 +583,76 @@ function is_solid(px, py)
 	return fget(tile_at(px, py), 0)
 end
 
--- next tile downhill, ties toward the target (aim_x, aim_y in px, on tile
--- ptx, pty). adjacent or unreached: at it
+-- surround: near ones each take a side of their own round the target, one of
+-- the 8 nbrs, so they come at it from every side and not in a line. nearest
+-- first, each the free side closest to it, if it can walk straight there. if
+-- not, it walks the field round whatever's in the way and takes one after:
+-- heading for a side through a wall slid one along it, away from the way out.
+-- retaken every frame, so a pushed one gives its side up and picks again when
+-- it stops
+spot_tiles = 5		-- how near on foot
+spot_ring = 12		-- px out it gathers, before it closes in
+spot_lost = 30		-- frames on the field when it makes no headway
+
+-- nothing solid between, walked as they walk: both axes at once, then the one
+-- left. 4px a step
+function walkable(x0, y0, x1, y1)
+	while x0 != x1 or y0 != y1 do
+		x0 += mid(-4, x1 - x0, 4)
+		y0 += mid(-4, y1 - y0, 4)
+		if not box_free(x0, y0) then return false end
+	end
+	return true
+end
+
+function take_spots(ax, ay)
+	local near, free = {}, {}
+	for s in all(nbrs) do
+		if box_free(ax + s[1] * spot_ring, ay + s[2] * spot_ring) then add(free, s) end
+	end
+	for z in all(zombies) do
+		z.spot = nil
+		local d = zflow(z)
+		if z.kb > 0 or z.lost > 0 or d > spot_tiles then
+			z.close = false
+		else
+			local j = #near + 1
+			while j > 1 and zflow(near[j - 1]) > d do
+				near[j] = near[j - 1]
+				j -= 1
+			end
+			near[j] = z
+		end
+	end
+	for z in all(near) do
+		local b, bd = nil, 999
+		for s in all(free) do
+			local d = abs(ax + s[1] * spot_ring - z.x) + abs(ay + s[2] * spot_ring - z.y)
+			if d < bd then b, bd = s, d end
+		end
+		if b and walkable(z.x, z.y, ax + b[1] * spot_ring, ay + b[2] * spot_ring) then
+			z.spot = b
+			del(free, b)
+		else
+			z.close = false
+		end
+	end
+end
+
+-- gathered on the ring, it closes in on its side: a px into the target's box,
+-- so it touches. while he can't be hurt it waits on his edge instead, where
+-- the 8 sides make a 3x3 with him and none is in another's way. else, with no
+-- side: the next tile downhill, ties toward the target (aim_x, aim_y in px, on
+-- tile ptx, pty). adjacent or unreached: at it
 function zombie_goal(z, ptx, pty, aim_x, aim_y)
+	local s = z.spot
+	if s then
+		local k = spot_ring
+		if z.close then k = hurt + dash_t > 0 and not decoy and 8 or 7 end
+		local sx, sy = aim_x + s[1] * k, aim_y + s[2] * k
+		if abs(z.x - sx) + abs(z.y - sy) <= 3 then z.close = true end
+		return sx, sy
+	end
 	local tx, ty = mid_tile(z.x, z.y)
 	local here = flow[tx + ty * 16]
 	if not here or here <= 1 then return aim_x, aim_y end
@@ -482,10 +671,11 @@ function zombie_goal(z, ptx, pty, aim_x, aim_y)
 end
 
 -- a step a dead weight may take: not into a wall, and not further into him
--- while he can't be hurt. it waits at his edge instead, so the next hit lands
--- as it touches him, as the first does. one already on him can back out
+-- while he can't be hurt, blinking or dodging. it waits at his edge instead, so
+-- the next hit lands as it touches him, as the first does, and one a dodge
+-- ended on can't keep him there. one already on him can back out
 function can_go(z, nx, ny)
-	return box_free(nx, ny) and not (hurt > 0 and hit(nx, ny, x, y)
+	return box_free(nx, ny) and not ((hurt > 0 or dash_t > 0) and hit(nx, ny, x, y)
 		and abs(nx - x) + abs(ny - y) < abs(z.x - x) + abs(z.y - y))
 end
 
@@ -509,9 +699,11 @@ function update_zombies()
 		flow_at = ptx + pty * 16
 		build_flow(ptx, pty)
 	end
+	take_spots(aim_x, aim_y)
 
 	for i = 1, #zombies do
 		local z = zombies[i]
+		if z.lost > 0 then z.lost -= 1 end
 
 		-- pushed by a hit, one axis at a time so a wall stops it. clamped too:
 		-- box_free can't see past the screen, and doors aren't solid. before
@@ -564,6 +756,9 @@ function update_zombies()
 
 		local d = max(abs(z.x - wasx), abs(z.y - wasy))
 		z.walk_t = d > 0 and (z.walk_t + d) % (walk_hold * #walk_cycle) or 0
+		-- no headway toward its side, held by a wall or by others in the way:
+		-- it walks the field for a while. not while it waits at his edge
+		if z.spot and d < .1 and sp > 0 and hurt + dash_t == 0 then z.lost = spot_lost end
 	end
 end
 
@@ -676,57 +871,68 @@ function descend()
 	enter_battle()
 end
 
--- depth dials. each token taken wakes token_wakes more
-function room_wave(d) return min(d, spawn_cap) end
-function room_tokens(d) return 2 + d end
-token_wakes = 1
+-- depth dials. a room is waves of dead weights, each landing when the last
+-- is down to one. its tokens are theirs, batched (prune)
+function room_waves(d) return 2 + d \ 3 end
+function wave_size(d) return 2 + d \ 4 end
 
 -- 1 at depths 1-2, then one more every 3 depths. capped at the top attack
 -- tier's damage, so that tier always prunes in one hit
 function zombie_hp(d) return min(1 + d \ 3, tier_max + 1) end
 
 function enter_battle()
-	zombies, pending, dying = {}, {}, {}
-	drops = {}
-	-- a skill still running ends with the room it was used in
-	beam, plan_t, decoy, ring_t, token_pull = nil, 0, nil, 0, false
+	zombies, pending, dying, pops = {}, {}, {}, {}
+	drops, batch, batch_t = {}, 0, 0
+	-- a skill still running ends with the room it was used in, and so do a
+	-- charge and a dodge
+	beams, plan_t, decoy, ring_t, charge, dash_t, trail = {}, 0, nil, 0, 0, 0, {}
 	build_layout()
-	spawn_wave(room_wave(depth))
-	tokens_left = room_tokens(depth)
-	token_alive = false
-	if tokens_left > 0 then spawn_token() end
+	-- none left, so update_room lands the first wave this frame
+	waves_left = room_waves(depth)
 	show_banner("depth "..depth)
 end
 
-spawn_cap = 12		-- max opening wave
-spawn_clear = 40	-- px kept clear of the player (chebyshev)
+spawn_cap = 12		-- most at once, the flickering included
+wave_near = 4		-- tiles on foot from him a wave lands, at least
+wave_far = 7		-- and at most, where there's room
 spawn_warn = 45		-- frames a dead weight flickers before it lands
 spawn_gap = 8		-- frames more for each after the first in a wave
 mark_col = 5
 
--- each one flickers where it will land first, so none appears without
--- warning, and a wave lands one by one. the cap counts them
+-- a wave lands round him, each one as far from the others as it can, so they
+-- come from every side and not from behind. each flickers where it will land
+-- first, so none appears without warning, and they land one by one. a wave is
+-- its pending entries, so a kind of dead weight can go in each later
 function spawn_wave(n)
-	-- far from you, spread out before doubling up. else the furthest tile
-	local clear, best, bd = {}, nil, -1
+	-- on foot from him, even with the subagent out: the next frame builds the
+	-- field back to whatever they're after
+	local ptx, pty = mid_tile(x, y)
+	build_flow(ptx, pty)
+	flow_at = nil
+	local ring, far, got = {}, {}, {}
 	for i in all(floor_tiles()) do
-		local px, py = tile_xy(i)
-		local d = max(abs(px - x), abs(py - y))
-		if d >= spawn_clear then add(clear, i) end
-		if d > bd then best, bd = i, d end
+		local d = flow[i]
+		if d >= wave_near then
+			add(far, i)
+			if d <= wave_far then add(ring, i) end
+		end
 	end
-	local pool = {}
+	if #ring < n then ring = far end
 	for k = 1, n do
-		if #zombies + #pending >= spawn_cap or not best then return end
-		if #pool == 0 then
-			for c in all(clear) do add(pool, c) end
+		if #zombies + #pending >= spawn_cap or #ring == 0 then return end
+		-- the tile furthest from the nearest already placed, ties at random
+		local b, bd = nil, -1
+		for i in all(ring) do
+			local d = 99
+			for j in all(got) do
+				d = min(d, max(abs(i % 16 - j % 16), abs(i \ 16 - j \ 16)))
+			end
+			d += rnd()
+			if d > bd then b, bd = i, d end
 		end
-		local i = best
-		if #pool > 0 then
-			i = rnd(pool)
-			del(pool, i)
-		end
-		local px, py = tile_xy(i)
+		add(got, b)
+		del(ring, b)
+		local px, py = tile_xy(b)
 		add(pending, {x = px, y = py, t = spawn_warn + (k - 1) * spawn_gap})
 	end
 end
@@ -755,12 +961,17 @@ function draw_mark(p)
 	end
 end
 
--- a lock door is shut until the room is spent, the flickering included. set
--- every frame
+-- the next wave lands when the last is down to one, the flickering included.
+-- the room is spent when there's none left to land and the last is pruned,
+-- and the lock doors open. they're set every frame
 door_open, door_locked = 133, 135
 
-function update_locks()
-	local spent = tokens_left == 0 and #zombies == 0 and #pending == 0
+function update_room()
+	if waves_left > 0 and #zombies + #pending <= 1 then
+		waves_left -= 1
+		spawn_wave(wave_size(depth))
+	end
+	local spent = waves_left == 0 and #zombies + #pending == 0
 	for d in all(room.doors) do
 		if d.lock then
 			mset(room.mx + d.tx, room.my + d.ty, spent and door_open or door_locked)
@@ -771,41 +982,39 @@ end
 zero_speed = 3		-- px a frame: a room in about a second
 zero_col = 12
 
--- 🅾️ swings, and the swing flies on from the blade as a beam. the first thing
--- in its path, up close or across the room, goes in one hit, a crate too. it's
--- claude's, so gem-in-eye's attack upgrades never reach it. one at a time
+-- the release's swing flies on from the blade as a beam. the first thing in
+-- its path, up close or across the room, goes in one hit, a crate too. it's
+-- claude's, so gem-in-eye's attack upgrades never reach it. fired again while
+-- one is out, both fly: stamina is what limits it
 function zero_shot()
-	if beam then return false end
-	attack, thrown = 6, true
 	local sx, sy = sword_box()
 	local dx, dy = sword_ofs()
-	beam = {x = sx, y = sy, dx = dx / 8, dy = dy / 8}
-	beam_hit()
-	return true
+	local b = {x = sx, y = sy, dx = dx / 8, dy = dy / 8}
+	add(beams, b)
+	beam_hit(b)
 end
 
 function update_beam()
-	if beam then
-		beam.x += beam.dx * zero_speed
-		beam.y += beam.dy * zero_speed
-		beam_hit()
+	for b in all(beams) do
+		b.x += b.dx * zero_speed
+		b.y += b.dy * zero_speed
+		beam_hit(b)
 	end
 end
 
 -- the first dead weight it meets is pruned. a solid tile under its centre
 -- stops it, and a crate there breaks. so does leaving the screen
-function beam_hit()
-	local b = beam
+function beam_hit(b)
 	for z in all(zombies) do
 		if hit(b.x, b.y, z.x, z.y) then
 			prune(z)
-			beam = nil
+			del(beams, b)
 			return
 		end
 	end
 	if not open_tile(mid_tile(b.x, b.y)) then
 		hit_crate(crate_stages, b.x, b.y)
-		beam = nil
+		del(beams, b)
 	end
 end
 
@@ -830,11 +1039,10 @@ ring_col = 11
 compact_daze = 15	-- frames a dead weight stands, once the ring's gone
 
 -- a ring grows out from him, and whatever it touches it carries out on its
--- edge. it fires even with nothing in reach. nothing is pruned
+-- edge. it fires even with nothing in reach, and again starts over. nothing is
+-- pruned
 function compact()
-	if ring_t > 0 then return false end
 	ring_t = ring_frames
-	return true
 end
 
 function ring_r() return ring_max - (ring_t - 1) * ring_grow end
@@ -863,39 +1071,64 @@ end
 
 grep_speed = 6		-- px a frame: a room in about two thirds of a second
 
--- the token and every drop fly to him, over walls, and he picks them up as if
--- he'd walked there: the token still wakes its dead weight. no token, no grep
+-- every drop, tokens too, flies to him, over walls and crates, and he picks
+-- them up as if he'd walked there. it seeks a match first: each drop goes by
+-- a dead weight (to), the nearest him that no other drop has, or once every
+-- one has a drop, the nearest. with nothing there, nothing moves, but it's
+-- still paid for
 function grep()
-	if not token_alive or token_pull then return false end
-	token_pull = true
-	for d in all(drops) do d.pull = true end
-	return true
-end
-
-function update_pull()
-	if token_pull then token_x, token_y = pull_to(token_x, token_y) end
+	local taken = {}
 	for d in all(drops) do
-		if d.pull then d.x, d.y, d.pull = pull_to(d.x, d.y) end
+		d.pull, d.hits, d.to = true, {}
+		local bd = 999
+		for z in all(zombies) do
+			local k = max(abs(z.x - x), abs(z.y - y)) + (taken[z] or 0)
+			if k < bd then d.to, bd = z, k end
+		end
+		-- one with a drop counts as 500px further off
+		if d.to then taken[d.to] = 500 end
 	end
 end
 
--- a step toward him. the third value is false once it's arrived
-function pull_to(px, py)
-	local dx, dy = x - px, y - py
-	local d = max(abs(dx), abs(dy))
-	if d <= grep_speed then return x, y, false end
-	return px + dx / d * grep_speed, py + dy / d * grep_speed, true
+-- a pulled drop hurts each dead weight it passes through by 1, once (hits),
+-- as a swing hurts each once: at 6px a frame it overlaps one for two frames or
+-- more. 1, not the attack tier: claude's skills take none of gem-in-eye's
+-- upgrades. once it's hurt its match, or the match is pruned (t), it comes to
+-- him. what it prunes drops tokens that stay where they fall
+function update_pull()
+	for d in all(drops) do
+		if d.pull then
+			local t = d.to
+			if t and (d.hits[t] or t.t) then t, d.to = nil end
+			-- a step toward its match, or him. reaching him ends the pull
+			local tx, ty = x, y
+			if t then tx, ty = t.x, t.y end
+			local dx, dy = tx - d.x, ty - d.y
+			local k = max(abs(dx), abs(dy))
+			if k <= grep_speed then
+				d.x, d.y, d.pull = tx, ty, t
+			else
+				d.x += dx / k * grep_speed
+				d.y += dy / k * grep_speed
+			end
+			for z in all(zombies) do
+				if not d.hits[z] and hit(d.x, d.y, z.x, z.y) then
+					d.hits[z] = true
+					hurt_zombie(z, 1, true)
+				end
+			end
+		end
+	end
 end
 
 plan_frames = 60	-- frames frozen
 plan_warn = 15		-- the last of them, blinking
 plan_pal = split"1,5,13,5,5,6,7,5,9,5"	-- body 3 to lavender, the rest dark
 
--- every dead weight freezes, and any that wake. one that's frozen can't hurt
+-- every dead weight freezes, and any that land. one that's frozen can't hurt.
+-- again, the freeze starts over
 function plan_mode()
-	if plan_t > 0 then return false end
 	plan_t = plan_frames
-	return true
 end
 
 decoy_frames = 90	-- 3 seconds alone, less for every dead weight on it
@@ -903,11 +1136,10 @@ decoy_warn = 15		-- the last of them, blinking
 decoy_pal = split"1,2,3,4,4,9,10"	-- the knight's 5, 6 and 7 in claude's orange
 
 -- a copy of him, in the pose he's in, where he stands. dead weights go for it
--- instead, even ones that wake meanwhile, and drain it. it doesn't shield him
+-- instead, even ones that land meanwhile, and drain it. it doesn't shield him.
+-- there's one copy on loan: again, a new one takes the old one's place
 function subagent()
-	if decoy then return false end
 	decoy = {x = x, y = y, t = decoy_frames, body = bodies[facing], fx = facing == "side" and flipx}
-	return true
 end
 
 -- a frame a frame, and a frame more for every dead weight touching it
@@ -930,9 +1162,10 @@ function draw_decoy(d)
 	pal()
 end
 
--- what 🅾️ does, by the equipped skill's name. an effect returns true if it
--- fired, or false to refuse at no cost. tests/skills.test.ts holds every skill
--- in skill_names to one of its own
+-- what a full charge fires, by the equipped skill's name. it always fires and
+-- is always paid for, even with nothing to act on, so a skill tried in an
+-- empty room looks as it does in a fight. tests/skills.test.ts holds every
+-- skill in skill_names to one of its own
 skill_fx = {
 	["zero-shot"] = zero_shot,
 	["plan mode"] = plan_mode,
@@ -940,6 +1173,58 @@ skill_fx = {
 	subagent = subagent,
 	grep = grep,
 }
+
+charge_frames = 15	-- held from the press to full: half a second
+
+-- each skill's colour, bright and dim, by name as skill_fx is: its effect's
+-- own colour. grep's is the token's yellow. the dims differ too, or two skills
+-- would look alike for half of every pulse; grep's dark grey, since orange is
+-- the subagent's. tests/skills.test.ts holds every skill to one
+skill_glow = {
+	["zero-shot"] = split"12,1",
+	["plan mode"] = split"13,2",
+	["/compact"] = split"11,3",
+	subagent = split"9,4",
+	grep = split"10,5",
+}
+
+-- the blade's pixels by facing, hilt to tip: the first's x and y from him, and
+-- how many. the side's are facing right, and left mirrors them
+blade_px = {side = split"9,5,5", down = split"3,8,5", up = split"5,-1,4"}
+
+-- whether a charge would fire: a skill equipped, and the stamina for it
+function can_fire()
+	return skill > 0 and stamina >= skill_costs[skill]
+end
+
+-- held, the blade fills with the skill's colour from the hilt, then, full,
+-- glows white-hot with the colour around it and past its tip, pulsing. only
+-- for a skill that would fire, and drawn over the blade, which he blinks with
+function draw_charge()
+	if charge == 0 or not can_fire() or hurt % 4 >= 2 then return end
+	local b, g = blade_px[facing], skill_glow[skill_names[skill]]
+	local px, py, n, dx, dy = b[1], b[2], b[3], 0, facing == "up" and -1 or 1
+	if facing == "side" then
+		dx, dy = 1, 0
+		if flipx then px, dx = 7 - px, -1 end
+	end
+	local full = charge >= charge_frames
+	local c = (charge - charge_frames) % 8 < 4 and g[1] or g[2]
+	for i = 0, n do
+		local bx, by = x + px + dx * i, y + py + dy * i
+		if full then
+			if i < n then
+				pset(bx, by, 7)
+				pset(bx + dy, by + dx, c)
+				pset(bx - dy, by - dx, c)
+			else
+				pset(bx, by, c)
+			end
+		elseif i < charge * n \ charge_frames then
+			pset(bx, by, g[1])
+		end
+	end
+end
 
 -- >> shared: gemini.p8 and gemini_dungeon.p8 carry this section byte for
 -- byte. it draws only from sprites 0-63, which are the same in both sheets.
@@ -1108,9 +1393,9 @@ function enough(n)
 	flash_t = flash_frames
 end
 
+-- the sword is free: stamina pays only for skills
 function swing()
 	attack = 6
-	stamina -= 1
 end
 
 -- stamina refills a point at a time; a swing and a hurt wear off
@@ -1262,14 +1547,14 @@ __gfx__
 0333333000044430034344300344343000cc0000dd7dd7dd0b0000b0009a99000666640000000000000000000000000000000700006666000000000000000000
 033333300004400000044000000440000c0cc0000dddddd000bbbb00090990900000044000000000000000000000000000000700006460000000000000000000
 03333330005005000050050000500500c000000000dddd00000bb000004004000000004400000000000000000000000000000700054845000000000000000000
-00aaaa00007aaa000077aa0000a77a0000aa770000aaaa0000aaaa0000aaaa0000aaaa0000aaaa0000aaaa000000000000766600000700000000000000000000
-0aa99aa007a99aa007799aa00a779aa00aa77aa00aa997700aa99a700aa99aa00aa99aa00aa99aa00aa99aa00000000000666600000700000000000000000000
-aa9aa9aa7a9aa9aa779aa9aaa77aa9aaaa77a9aaaa9a77aaaa9aa77aaa9aa977aa9aa9aaaa9aa9aaaa9aa9aa0000000000666600000700000000000000000000
-aa9aa9aaaa9aa9aa7a9aa9aa779aa9aaa77aa9aaaa9779aaaa9a77aaaa9aa77aaa9aa977aa9aa9a7aa9aa9aa0000000000666640000700000000000000000000
-aa9aa9aaaa9aa9aaaa9aa9aa7a9aa9aa779aa9aaaa77a9aaaa9779aaaa9a77aaaa9aa77aaa9aa977aa9aa9aa0000000000055400000700000000000000000000
-aa9aa9aaaa9aa9aaaa9aa9aaaa9aa9aa7a9aa9aaa77aa9aaaa77a9aaaa9779aaaa9a77aaaa9aa77aaa9aa9a70000000006676600000000000000000000000000
-0aa99aa00aa99aa00aa99aa00aa99aa00aa99aa007a99aa00a799aa00a779aa00aa77aa00aa977a00aa99a700000000000066000000000000000000000000000
-00aaaa0000aaaa0000aaaa0000aaaa0000aaaa0000aaaa00007aaa00007aaa0000a7aa0000a77a0000aaa7000000000000500500000000000000000000000000
+00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000766600000700000000000000000000
+00aaaa00007aaa000077aa0000a77a0000aa770000aaa70000aaaa0000aaaa0000aaaa0000aaaa0000aaaa000000000000666600000700000000000000000000
+0aa99aa007a99aa007799aa00a779aa00aa77aa00aa977a00aa997700aa99a700aa99aa00aa99aa00aa99aa00000000000666600000700000000000000000000
+0a9aa9a00a9aa9a0079aa9a0077aa9a00a77a9a00a9779a00a9a77a00a9aa7700a9aa9700a9aa9a00a9aa9a00000000000666640000700000000000000000000
+0a9aa9a00a9aa9a00a9aa9a0079aa9a0077aa9a00a77a9a00a9779a00a9a77a00a9aa7700a9aa9700a9aa9a00000000000055400000700000000000000000000
+0aa99aa00aa99aa00aa99aa00aa99aa007a99aa007799aa00a779aa00aa77aa00aa977a00aa997700aa99a700000000006676600000000000000000000000000
+00aaaa0000aaaa0000aaaa0000aaaa0000aaaa0000aaaa00007aaa000077aa0000a77a0000aa770000aaa7000000000000066000000000000000000000000000
+00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000500500000000000000000000000000
 00676660006766600067666000676660006766600076660000766600000000000000000000000000000000000000000000000000000000000000000000000000
 00655550006555500065555000655550006555500055550000555500000000000000000000000000000000000000000000000000000000000000000000000000
 00666560006665600066656000666560006665600065560000655600000000000000000000000000000000000000000000000000000000000000000000000000
