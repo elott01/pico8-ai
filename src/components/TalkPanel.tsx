@@ -116,7 +116,7 @@ function fallbackNote({ reason, late, speech }: TalkTurn): { kind: BadgeKind; te
   if (reason === 'rate-limited') return { kind: 'notice', text: `⏳ Demo rate limit reached — ${shop}.` };
   if (reason === 'timeout') return { kind: 'threat', text: `⚠ Model timed out — ${shop}.` };
   if (reason === 'error') return { kind: 'threat', text: `⚠ Model unavailable — ${shop}.` };
-  if (late) return { kind: 'threat', text: `⚠ The reply arrived after the cart stopped waiting — ${shop}.` };
+  if (late) return { kind: 'threat', text: `⚠ The reply arrived after the cartridge stopped waiting — ${shop}.` };
   if (!speech) return { kind: 'threat', text: `⚠ Model gave no usable speech — ${shop}.` };
-  return { kind: 'threat', text: `⚠ The cart did not print the reply — ${shop}.` };
+  return { kind: 'threat', text: `⚠ The cartridge did not print the reply — ${shop}.` };
 }

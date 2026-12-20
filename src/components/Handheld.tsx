@@ -285,7 +285,7 @@ export default function Handheld({
         </span>
       </div>
 
-      <div className={styles.controls} role="group" aria-label="Cart buttons">
+      <div className={styles.controls} role="group" aria-label="Game buttons">
         <div className={styles.control}>
           <div className={styles.dpad}>
             <div className={styles.cross}>

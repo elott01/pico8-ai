@@ -35,7 +35,7 @@ const finger = (page: Page, name: string, type: 'pointerdown' | 'pointerup', poi
 /** Which way the cross is tipped: [1 toward Up, -1 toward Down; 1 toward Right, -1 toward Left]. */
 const tipped = (page: Page) =>
   page
-    .getByRole('group', { name: 'Cart buttons' })
+    .getByRole('group', { name: 'Game buttons' })
     .locator('[class*="cross"]')
     .evaluate((el) => {
       const { m13, m23 } = new DOMMatrix(getComputedStyle(el).transform);
@@ -50,7 +50,7 @@ const tipped = (page: Page) =>
  */
 const lipAt = (page: Page, bar: '::before' | '::after', x: number, y: number) =>
   page
-    .getByRole('group', { name: 'Cart buttons' })
+    .getByRole('group', { name: 'Game buttons' })
     .locator('[class*="dpad"]')
     .evaluate(
       (dpad, { bar, x, y }) => {
@@ -533,7 +533,7 @@ test("under a finger the keys' captions aren't drawn, and only a phone's shell g
   const captions = ['OR ARROW KEYS', 'OR P', 'OR Z', 'OR X'].map((text) => page.getByText(text, { exact: true }));
   await loaded(page);
   for (const caption of captions) await expect(caption).toBeHidden();
-  const group = page.getByRole('group', { name: 'Cart buttons' });
+  const group = page.getByRole('group', { name: 'Game buttons' });
   const column = (await group.locator(':scope > *').first().boundingBox())!;
   const dpad = (await group.locator('[class*="dpad"]').boundingBox())!;
   expect(column.width).toBe(dpad.width);

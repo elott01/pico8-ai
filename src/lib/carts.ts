@@ -95,7 +95,7 @@ export const CARTS: Record<CartId, CartMeta> = {
 
 /** The panel with no cart in the device. Generic, because nothing cart-specific is true yet. */
 export const NO_CART_PANEL: PanelIntro = {
-  action: 'Insert a cart to start a game.',
+  action: 'Insert a cartridge to start a game.',
   lead: 'Whichever you pick, this panel records each call Gemini makes: what it was shown and what it answered, so you can see a real model made it.',
   shows: [],
 };

@@ -25,7 +25,7 @@ export default function App() {
   }, [game]);
 
   const status =
-    game === null ? 'Cart ejected' : swapping ? `Loading ${CARTS[game].name}…` : `${CARTS[game].name} loaded`;
+    game === null ? 'Cartridge ejected' : swapping ? `Loading ${CARTS[game].name}…` : `${CARTS[game].name} loaded`;
 
   return (
     <main className={styles.page}>
@@ -46,7 +46,7 @@ export default function App() {
             </h1>
             {/* Has to name PICO-8: without it, anyone who doesn't know the console reads the
                 title's pun as "aight". */}
-            <p className={styles.tagline}>PICO-8 carts with Google Gemini built in.</p>
+            <p className={styles.tagline}>PICO-8 cartridges with Google Gemini built in.</p>
           </div>
           <div className={styles.tools}>
             <nav className={styles.nav} aria-label="Site">
@@ -91,9 +91,9 @@ export default function App() {
 
         <section className={styles.shelf} aria-labelledby="carts-heading">
           <h2 id="carts-heading" className={styles.shelfHeading}>
-            Carts
+            Cartridges
           </h2>
-          <div ref={carts} className={styles.carts} role="group" aria-label="Choose a cart">
+          <div ref={carts} className={styles.carts} role="group" aria-label="Choose a cartridge">
             {CART_ORDER.map((id) => (
               <CartCard
                 key={id}

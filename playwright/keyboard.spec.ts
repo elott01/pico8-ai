@@ -9,7 +9,7 @@
 
 import { test, expect } from '@playwright/test';
 
-const cards = '[aria-label="Choose a cart"] button';
+const cards = '[aria-label="Choose a cartridge"] button';
 
 /** What currently has focus, as something readable in a failure message. */
 const focused = (page: import('@playwright/test').Page) =>

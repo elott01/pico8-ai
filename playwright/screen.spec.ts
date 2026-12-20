@@ -119,8 +119,8 @@ for (const width of [620, 480]) {
 test.describe('--device-height', () => {
   test.skip(({ isMobile }) => !!isMobile, 'a phone has neither the full-size nor the 3/4 handheld');
 
-  // The shell holds the cart buttons, and the grid item it's scaled in is two levels up
-  const shellOf = (page: Page) => page.getByRole('group', { name: 'Cart buttons' }).locator('..');
+  // The shell holds the game buttons, and the grid item it's scaled in is two levels up
+  const shellOf = (page: Page) => page.getByRole('group', { name: 'Game buttons' }).locator('..');
 
   test('is the full-size shell’s height', async ({ page }) => {
     await page.setViewportSize({ width: 1400, height: 1200 });
