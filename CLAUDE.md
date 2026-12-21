@@ -196,11 +196,14 @@ Breaking any of these fails silently, so verify them when touching the relevant 
 - **Never name a global after a PICO-8 built-in.** A global `flip` replaced the function PICO-8's
   main loop calls every frame and crashed the cart, with no warning beforehand.
 - **Input that changes during a `load()` is lost.** A key released mid-load stays held in the next
-  cart, and one pressed then never arrives. So `playwright/doors.spec.ts` steers through
-  `pico8_buttons`, not the keyboard.
+  cart, and one pressed then never arrives. So the specs that walk through a door steer through
+  `pico8_buttons`, not the keyboard, with the helpers in `playwright/_doors.ts`.
 - **Gem-in-Eye's shop backdrop is the hub's sprites 128-255**, one `memcpy` to the screen's top
-  half, so anything drawn there shows up behind gem-in-eye. Neither cart has sound yet, so both
-  carts' sound memory is free.
+  half, so anything drawn there shows up behind gem-in-eye.
+- **Gem-in-Eye's sfx slots are split in both carts**: 0-15 for effects, 16 up for music.
+  `music(n, fade, 7)` keeps channels 0-2 for the track and leaves 3 to effects, so a track has
+  three voices. An `sfx(n)` in the shared section must be the same sound in both carts, and no
+  test checks that. Every door stops the music, so each cart starts its own.
 
 ### Tooling and deploys
 

@@ -174,8 +174,11 @@ and without one Firefox's audio never plays and `volume.spec.ts` hears silence.
   to what reaches the speakers while tic-tac-toe's cursor plays its sound: half way is a quarter
   of the amplitude, 0 is silence, and a cart starts at the level it was left at. The listener is
   put in before the page's own gain, so a gain that went missing, or in too late, would be heard
-  at full volume; both checks fail with the routing switched off. Not on `mobile-safari`, whose
-  shell has no slider.
+  at full volume; both checks fail with the routing switched off. A last test listens to
+  Gem-in-Eye's hub music instead, the first sound to cross a door: with the slider at 0 the knight
+  walks into the dungeon and rolls back by dying, and the track the hub starts again stays silent
+  until the slider goes up, since each `load()` resets PICO-8's machine and the gain has to outlast
+  it. Not on `mobile-safari`, whose shell has no slider.
 - **`theme.spec.ts`** — the theme control is one icon named for the current choice. It
   opens sideways when a mouse rests on it, without moving focus, and closes when the mouse
   leaves, staying open through a choice; a click, Enter or a tap opens it until a choice or a
@@ -209,10 +212,11 @@ and without one Firefox's audio never plays and `volume.spec.ts` hears silence.
   carries it back down. A third walks him up through the shop's door to gem-in-eye and back
   out. That door loads nothing, so the test knows the shop by its backdrop on screen, compared
   with the hub's sprites 128-255. It's the one door that needs lining up, so he climbs the left
-  wall and then holds up and right, which turns him in the frame he reaches it. This is the
-  only file that starts a cart and plays it. It reads each switch from the runtime's console
-  log, and steers through `pico8_buttons` rather than the keyboard, for the reason below. The
-  death takes ~12s, the slowest test in the suite.
+  wall and then holds up and right, which turns him in the frame he reaches it. It and
+  `volume.spec.ts`'s door test are the only ones that play a cart. Both read each switch from the
+  runtime's console log, and steer through `pico8_buttons` rather than the keyboard, for the
+  reason below, with the helpers in `_doors.ts`. The death takes ~12s, the slowest test in the
+  suite.
 
 ## Input that changes mid-load is lost
 
@@ -220,9 +224,9 @@ A key released while a cart is loading stays held in the next cart, and one pres
 arrives. Driven from the keyboard, `doors.spec.ts` passed about seven runs in ten: the knight
 would arrive with the last direction stuck down and stand still against the next one.
 `pico8_buttons` is a single number the runtime takes up when it changes, so the first change a
-cart sees overwrites anything stale, and the walk keeps changing it until a door takes him.
-60 of 60 runs passed that way, across Chromium and WebKit with up to 20 in parallel. Players
-can hit the same thing by letting go of an arrow mid-load.
+cart sees overwrites anything stale, and the walk (`pressUntil`, in `_doors.ts`) keeps changing
+it until a door takes him. 60 of 60 runs passed that way, across Chromium and WebKit with up to
+20 in parallel. Players can hit the same thing by letting go of an arrow mid-load.
 
 ## The timing trap in `cart-switch.spec.ts`
 

@@ -6,20 +6,11 @@
 // export doesn't hold, or a cart crashing as it arrives, would pass everything else. There are
 // two ways home, walking out and dying, and they are separate code paths, so each has a test.
 //
-// Unlike the other files, this one starts the cart and plays it. Each door is beside where you
-// arrive, so holding one direction is enough, except the dungeon's way home: it stays locked until
-// the room is cleared, so the knight has to fight depth 1 first (clearAndWalkHome). PICO-8's web
-// runtime logs every cart it runs
-// (`run_cart current_filename: <cart>.p8`) just after the param that load() handed it
-// (`param_str_pending: ...`), so the switches and the run they carry are read off the console.
-// If a PICO-8 update stops logging that, this fails rather than passing.
-//
-// Input races the doors. Whatever changes while a cart is loading is lost: a key released then
-// stays held in the next cart, and one pressed then never arrives. A keyboard-driven version
-// passed about seven runs in ten. So the knight is steered through `pico8_buttons`, the
-// export's button state, which the runtime takes up when it changes. It is one number, so the
-// first change a cart sees replaces anything stale, and the walk keeps changing it, on and off,
-// until a door takes him. (A player can hit the same race by letting go of a key mid-load.)
+// This file starts the cart and plays it. Each door is beside where you arrive, so holding one
+// direction is enough, except the dungeon's way home: it stays locked until the room is cleared,
+// so the knight has to fight depth 1 first (clearAndWalkHome). How a test sees which cart is
+// running, and why the knight is steered through `pico8_buttons` and not the keyboard, is in
+// `_doors.ts`, which volume.spec.ts walks him through a door with too.
 //
 // The hub's third door, up into gem-in-eye's shop, loads nothing: the shop is a scene inside the
 // hub. So its test can't read the console, and watches the screen for the shop's backdrop.
@@ -28,6 +19,7 @@ import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { readLabelPng } from '../scripts/cart-label.ts';
+import { hold, pressUntil, startHub, type Run } from './_doors.ts';
 
 // The order of load()'s param, read from the hub's Lua as gpio-protocol.test.ts reads its own
 const hub = readFileSync(new URL('../carts/gemini.p8', import.meta.url), 'utf8');
@@ -41,30 +33,7 @@ const DOWN = 1 << 3;
 const O = 1 << 4;
 const X = 1 << 5;
 
-type Run = { cart: string; param: string[] };
-
-/** Every cart the runtime starts, in order, with the param it was handed. */
-function watchRuns(page: Page): Run[] {
-  const runs: Run[] = [];
-  let param: string[] = [];
-  page.on('console', (msg) => {
-    const text = msg.text();
-    const pending = /param_str_pending: (\S*)/.exec(text);
-    if (pending) param = pending[1]!.split(',');
-    const run = /run_cart current_filename: (\w+)\.p8/.exec(text);
-    if (run) runs.push({ cart: run[1]!, param });
-  });
-  return runs;
-}
-
 const value = (run: Run, key: string): string | undefined => run.param[carry.indexOf(key)];
-
-/** Hold player 1's buttons, as a bitfield; 0 lets go of everything. */
-const hold = (page: Page, buttons: number) =>
-  page.evaluate((b) => {
-    const cart = (document.querySelector('iframe') as HTMLIFrameElement).contentWindow!;
-    (cart as unknown as { pico8_buttons: number[] }).pico8_buttons[0] = b;
-  }, buttons);
 
 /** The cart's screen, 128 x 128, one palette index a character, from 0 to f. */
 async function screen(page: Page): Promise<string> {
@@ -145,29 +114,6 @@ async function pressFor(page: Page, buttons: number, ms: number, seen = async ()
   }
 }
 
-/**
- * Press `buttons`, on and off, until the runtime starts `cart`. With a direction, that means
- * the knight walked through a door.
- */
-async function pressUntil(page: Page, runs: Run[], buttons: number, cart: string, timeout = 15_000): Promise<Run> {
-  const before = runs.length;
-  const arrived = () => runs.slice(before).find((r) => r.cart === cart);
-  const deadline = Date.now() + timeout;
-  try {
-    // 150ms held is about 4 pixels; a door is under 8 from where you arrive
-    while (!arrived()) {
-      if (Date.now() > deadline) throw new Error(`pressing button ${buttons} never loaded ${cart}.p8`);
-      await hold(page, buttons);
-      await page.waitForTimeout(150);
-      await hold(page, 0);
-      await page.waitForTimeout(50);
-    }
-  } finally {
-    await hold(page, 0);
-  }
-  return arrived()!;
-}
-
 // Swings left, up and down in turn from beside the door home, which covers every side a dead weight
 // can stand on there, and steps right in between, against the door, so he stays by it
 const CLEAR = [LEFT | X, UP | X, RIGHT, DOWN | X];
@@ -207,20 +153,6 @@ async function clearAndWalkHome(page: Page, runs: Run[], tries = 4): Promise<Run
     await pressUntil(page, runs, LEFT, 'gemini_dungeon');
   }
   throw new Error(`the knight died in depth 1 ${tries} times`);
-}
-
-/** Load the page, start Gem-in-Eye, and wait for the hub. Returns the runs as they come in. */
-async function startHub(page: Page): Promise<Run[]> {
-  const runs = watchRuns(page);
-  await page.goto('/');
-  // The cart the page starts with
-  await expect(page.locator('iframe')).toHaveAttribute('src', /gemini/);
-  // The export waits for a click before it starts
-  await page.frameLocator('iframe').locator('#p8_start_button').click();
-  await expect
-    .poll(() => runs.map((r) => r.cart), { message: 'the hub never booted', timeout: 20_000 })
-    .toContain('gemini');
-  return runs;
 }
 
 test.describe('gem-in-eye doors', () => {
