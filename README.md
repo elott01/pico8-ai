@@ -2,7 +2,7 @@
 
 **[▶ Play it](https://pico-aight.vercel.app)** &nbsp;·&nbsp; [![tests](https://github.com/elott01/pico8-ai/actions/workflows/test.yml/badge.svg)](https://github.com/elott01/pico8-ai/actions/workflows/test.yml)
 
-PICO-8 carts with Google Gemini built in.
+PICO-8 cartridges with Google Gemini built in.
 
 [![The arcade: a lavender handheld running Gem-in-Eye's shop, with the shelf of carts on its left and, on its right, the Gemini panel showing gem-in-eye's verdict on a purchase](docs/screenshot.png)](https://pico-aight.vercel.app)
 

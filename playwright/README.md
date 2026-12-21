@@ -196,7 +196,7 @@ and without one Firefox's audio never plays and `volume.spec.ts` hears silence.
 - **`talk.spec.ts`** — gem-in-eye's talk loop, with `/api/talk` stubbed and the cart's side
   of the handshake played by writing GPIO directly. A purchase gets the first page and later
   pages come from memory, a failed call answers with the fallback, and a reply that arrives
-  after the cart stopped waiting is dropped.
+  after the cartridge stopped waiting is dropped.
 - **`doors.spec.ts`**: both ways from Gem-in-Eye's dungeon back to the hub, which are
   separate code paths. One test walks the knight into the dungeon, home, and back in, and
   checks that the run (max depth, uptime) survives each `load()`. The door home is locked until
