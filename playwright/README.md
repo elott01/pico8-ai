@@ -199,7 +199,12 @@ and without one Firefox's audio never plays and `volume.spec.ts` hears silence.
   after the cart stopped waiting is dropped.
 - **`doors.spec.ts`**: both ways from Gem-in-Eye's dungeon back to the hub, which are
   separate code paths. One test walks the knight into the dungeon, home, and back in, and
-  checks that the run (max depth, uptime) survives each `load()`. The other lets a dead weight
+  checks that the run (max depth, uptime) survives each `load()`. The door home is locked until
+  the room is cleared, so first he fights depth 1 blind: he swings left, up and down in turn from
+  beside the door, and the test watches the screen for the door's tile turning open or for GAME
+  OVER. The door is a gap his own height, so he then slides along the wall into it. That fight
+  clears depth 1 about 17 times in 20, so on a death he rolls back, walks in again and has another
+  go, up to 4 tries. The other lets a dead weight
   kill him and rolls back, and checks the rollback is counted, he's refilled, and the hub
   carries it back down. A third walks him up through the shop's door to gem-in-eye and back
   out. That door loads nothing, so the test knows the shop by its backdrop on screen, compared

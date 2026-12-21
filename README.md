@@ -63,8 +63,9 @@ bridge, and only into the cart. The server cleans the speech and pages it to the
 word wrap, so one `/api/talk` call serves every page, and the panel shows exactly what the
 cart printed.
 
-Claude, the rival shopkeeper, sells skills the knight uses in the dungeon with the square
-button (Z on a keyboard). His shop is scripted for now: it sends nothing over the bridge and
+Claude, the rival shopkeeper, sells skills the knight uses in the dungeon by holding the X
+button (X on a keyboard), the one that swings his sword: held, it charges the skill, and let go,
+fires it. His shop is scripted for now: it sends nothing over the bridge and
 calls no model, so the panel shows nothing for it. Voicing him through `/api/talk` is planned.
 
 The two functions are siblings rather than one with a branch: a speech has no legal move

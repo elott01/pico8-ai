@@ -191,7 +191,7 @@ describe('the voice', () => {
   const p = buildTalkPrompt(request());
 
   it('calls the enemies dead weights everywhere, and never zombies', () => {
-    assert.match(p, /every dead weight pruned/);
+    assert.match(p, /Dead weights come at the agent in waves/);
     assert.match(p, /Never call them zombies/);
     assert.doesNotMatch(p.replace('Never call them zombies', ''), /zombie/);
   });

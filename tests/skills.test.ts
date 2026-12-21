@@ -2,9 +2,10 @@
 // play. The shared section of both carts names them and prices them in stamina; skill_names'
 // order is each skill's id, which `skills` and `skill` carry across load(). The hub sells them,
 // one skill_shop row each, with icons in sprites 20 on. The dungeon runs them, from skill_fx,
-// keyed by name.
+// keyed by name, and colours their charge on a held ❎ from skill_glow, keyed the same way.
 //
-// - A skill with no skill_fx entry is sold, then calls nil when 🅾️ fires it and stops the cart.
+// - A skill with no skill_fx entry is sold, then calls nil when a charge fires it and stops the
+//   cart. One with no skill_glow entry stops it as its charge is drawn.
 // - A skill with no cost compares nil with a number in the dungeon's dispatch, which stops it
 //   too. One with no shop row stops the hub as its menu opens.
 // - A skill sharing another's effect, as a stub would, does nothing or the wrong thing.
@@ -71,6 +72,28 @@ describe("Claude's skills", () => {
     for (const { name, fn } of entries) {
       assert.match(luaSection(dungeon), new RegExp(`^function ${fn}\\(`, 'm'), `${name}'s effect ${fn} is not defined`);
     }
+  });
+
+  it('gives every skill a charge colour in the dungeon, bright and dim', () => {
+    const body = tableBody(luaSection(dungeon), 'skill_glow');
+    const entries = [...body.matchAll(/^\t(?:\["([^"]+)"\]|(\w+)) = split"(\d+),(\d+)",?$/gm)].map((m) => ({
+      name: m[1] ?? m[2]!,
+      cols: [Number(m[3]), Number(m[4])],
+    }));
+    assert.equal(
+      entries.length,
+      body.split('\n').filter((line) => line.trim() !== '').length,
+      'a skill_glow line is in a form this parser does not read',
+    );
+    assert.deepEqual(entries.map((e) => e.name).sort(), [...names].sort(), 'skill_glow and skill_names list different skills');
+    for (const { name, cols } of entries) {
+      for (const c of cols) assert.ok(c >= 0 && c <= 15, `${name}'s charge colour ${c} isn't one of PICO-8's 16`);
+      // the core glows white (7), so a white glow wouldn't show
+      assert.ok(!cols.includes(7), `${name}'s charge is white, which the glow's core already is`);
+    }
+    // or two skills look alike for half of every pulse
+    const all = entries.flatMap((e) => e.cols);
+    assert.equal(new Set(all).size, all.length, `two skills share a charge colour: ${JSON.stringify(entries)}`);
   });
 
   it('sells every skill in the hub', () => {
