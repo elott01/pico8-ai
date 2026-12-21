@@ -4,7 +4,7 @@
 
 import { test, expect, type Locator } from '@playwright/test';
 
-const cards = '[aria-label="Choose a cart"] button';
+const cards = '[aria-label="Choose a cartridge"] button';
 
 test('Source opens the repo in a new tab, and says so', async ({ page }) => {
   await page.goto('/');
@@ -43,8 +43,8 @@ for (const [width, height] of [
     await page.setViewportSize({ width, height });
     await page.goto('/');
     const columns = [
-      page.getByRole('region', { name: 'Carts' }),
-      page.getByRole('group', { name: 'Cart buttons' }).locator('..'), // the shell
+      page.getByRole('region', { name: 'Cartridges' }),
+      page.getByRole('group', { name: 'Game buttons' }).locator('..'), // the shell
       page.locator('aside'),
     ];
     const bottoms = await Promise.all(
@@ -77,7 +77,7 @@ for (const [width, height] of [
     await page.setViewportSize({ width, height });
     await page.goto('/');
     const header = (await page.locator('header').boundingBox())!;
-    const shell = (await page.getByRole('group', { name: 'Cart buttons' }).locator('..').boundingBox())!;
+    const shell = (await page.getByRole('group', { name: 'Game buttons' }).locator('..').boundingBox())!;
     expect((await page.locator('#about').boundingBox())!.y).toBeGreaterThanOrEqual(height);
     expect(Math.abs(header.y - (height - (shell.y + shell.height)))).toBeLessThan(2);
   });
@@ -146,7 +146,7 @@ test('the panel’s title matches the shelf’s, in font and position', async ({
   test.skip(isMobile, 'on a phone the panel and the shelf are stacked, not side by side');
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
-  const shelf = page.getByRole('region', { name: 'Carts' }).getByRole('heading');
+  const shelf = page.getByRole('region', { name: 'Cartridges' }).getByRole('heading');
   const panel = page.locator('aside').getByRole('heading');
   const font = (title: Locator) =>
     title.evaluate((el) => {
@@ -168,7 +168,7 @@ test('at 3/4 a cartridge keeps its label full-size, in a shelf that stays wider'
   test.skip(isMobile, 'a phone has no 3/4 cartridges');
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
-  expect((await page.getByRole('region', { name: 'Carts' }).boundingBox())!.width).toBe(198);
+  expect((await page.getByRole('region', { name: 'Cartridges' }).boundingBox())!.width).toBe(198);
   // The 128px label and 10.5px each side of it. The tagline gives up its height to the
   // label's, which keeps the cartridge about as tall as a full-size one at 3/4, 196. It's 194,
   // and Chromium draws 193, rounding the zoomed 1.5px borders down

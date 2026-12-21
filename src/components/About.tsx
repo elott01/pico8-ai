@@ -13,8 +13,8 @@ import styles from './About.module.scss';
 
 // What carries a move, cart to model. Each step talks both ways.
 const CHAIN = [
-  ['PICO-8 cart', 'Lua: the rules, win checks and a backup minimax player'],
-  ['GPIO', '128 bytes the cart shares with the page'],
+  ['PICO-8 cartridge', 'Lua: the rules, win checks and a backup minimax player'],
+  ['GPIO', '128 bytes the cartridge shares with the page'],
   ['Web page', 'React, reading those bytes every 100 ms'],
   ['Server', '/api/move and /api/talk on Vercel, holding the key'],
   ['Gemini', 'picks the move or writes the line, and says why'],
@@ -52,15 +52,15 @@ export default function About() {
           <div className={styles.block}>
             <h3 className={styles.subheading}>How it works</h3>
             <p className={styles.body}>
-              A PICO-8 cart can’t make network calls. So on the AI’s turn, the cart writes the
+              A PICO-8 cartridge can’t make network calls. So on the AI’s turn, the cartridge writes the
               board into 128 bytes of memory it shares with the web page. The page sends it to a
-              small server function, which asks Gemini and hands the answer back for the cart to
+              small server function, which asks Gemini and hands the answer back for the cartridge to
               play. The API key never leaves the server.
             </p>
           </div>
         </div>
 
-        <ol className={styles.chain} aria-label="How a move travels, cart to Gemini and back">
+        <ol className={styles.chain} aria-label="How a move travels, cartridge to Gemini and back">
           {CHAIN.map(([name, note]) => (
             <li key={name}>
               <span className={styles.stepName}>{name}</span>
@@ -80,7 +80,7 @@ export default function About() {
             out on the model’s behalf.
           </p>
           <p className={styles.body}>
-            When Gemini is slow, rate-limited or answers with an illegal move, the cart’s own
+            When Gemini is slow, rate-limited or answers with an illegal move, the cartridge’s own
             minimax plays instead, and the panel labels that turn.
           </p>
         </div>

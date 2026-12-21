@@ -138,7 +138,7 @@ Breaking any of these fails silently, so verify them when touching the relevant 
 - **The model id and decoding settings live in `api/_gemini.ts` and nowhere else.** `move.ts`
   and `bench/_shared.ts` both import them, so the harness cannot benchmark a different model
   than production serves. `bench/variants.ts` builds its `current` control by spreading
-  `GENERATION_CONFIG`; restating `temperature` there would make the control not a control.
+  `GENERATION_CONFIG`; restating a decoding field there would make the control not a control.
 - **The panel may only present as evidence what the model actually produced.** `TurnPanel`
   exists to show a real LLM chose the move, so anything it renders as reasoning must have
   been *generated*, not supplied. Tic-tac-toe's `lines` qualify — the model derives them.

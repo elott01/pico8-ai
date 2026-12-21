@@ -116,9 +116,12 @@ $tight-top: 4px;
   color: var(--ai);
 }
 
+// Balanced as the title is: on an iPhone's width it wraps, and left to itself it left "in."
+// alone on the second line.
 .tagline {
   color: var(--ink-dim);
   font-size: calc(13px + var(--text-step));
+  text-wrap: balance;
 }
 
 // The header, then the carts, the device and the panel. One column, as wide as the device,

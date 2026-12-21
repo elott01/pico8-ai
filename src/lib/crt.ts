@@ -34,10 +34,16 @@ export const LARGEST_PICTURE = 1024;
 // watchPace's numbers. A frame gap longer than SLOW_MS is under about 28 frames a second: the game
 // still keeps up at 30, running two of its updates a frame, so a display held at 30 to save power
 // keeps the whole picture. Intervals are judged by their median, so a few stray long frames don't
-// count, and only once the picture has settled, past fullscreen's own animation and the new canvas.
+// count, a cart's load() among them, and only once the picture has settled, past fullscreen's own
+// animation and the new canvas.
+//
+// A gap longer than PAUSE_MS is a pause, not a pace, as a hidden tab makes, and starts the count
+// again. Anything shorter is a frame, however slow. Drawing in software, CI's runner took about
+// 300ms over one, and at 250 every frame there was a pause, so the machines slowest to draw the
+// picture were the ones never capped.
 const SLOW_MS = 36;
 const SETTLE_MS = 1000;
-const PAUSE_MS = 250; // a gap this long is a pause, not a pace: a hidden tab, or a cart's load()
+const PAUSE_MS = 1000;
 const SAMPLES = 30;
 
 /**

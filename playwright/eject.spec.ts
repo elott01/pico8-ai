@@ -1,5 +1,5 @@
 // The handheld's Eject button. It unloads the cart: no iframe, no poll loop, an empty slot
-// and an "insert a cart" screen, and focus on the shelf, where the next move is. It's the
+// and an "insert a cartridge" screen, and focus on the shelf, where the next move is. It's the
 // middle of the bottom row, so the row's order and layout are checked here too.
 
 import { test, expect, type Page } from '@playwright/test';
@@ -17,10 +17,10 @@ test('Eject empties the device', async ({ page }) => {
   await eject(page).click();
 
   await expect(page.locator('iframe')).toHaveCount(0);
-  await expect(page.getByText('insert a cart', { exact: true })).toBeVisible();
-  await expect(page.locator('[aria-label="Choose a cart"] [aria-pressed="true"]')).toHaveCount(0);
-  await expect(page.getByRole('status').filter({ hasText: 'Cart ejected' })).toHaveCount(1);
-  await expect(page.getByText('Insert a cart to start a game.')).toBeVisible();
+  await expect(page.getByText('insert a cartridge', { exact: true })).toBeVisible();
+  await expect(page.locator('[aria-label="Choose a cartridge"] [aria-pressed="true"]')).toHaveCount(0);
+  await expect(page.getByRole('status').filter({ hasText: 'Cartridge ejected' })).toHaveCount(1);
+  await expect(page.getByText('Insert a cartridge to start a game.')).toBeVisible();
   // Nothing left to eject
   await expect(eject(page)).toBeDisabled();
 });
@@ -38,7 +38,7 @@ test('a cart goes back in after an eject', async ({ page }) => {
   await page.getByRole('button', { name: /Connect Four/ }).click();
 
   await expect(page.locator('iframe')).toHaveAttribute('src', /connect_four/);
-  await expect(page.getByText('insert a cart', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('insert a cartridge', { exact: true })).toHaveCount(0);
   await expect(eject(page)).toBeEnabled();
 });
 

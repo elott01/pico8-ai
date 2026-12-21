@@ -58,10 +58,10 @@ test('every link that leaves the site opens a new tab and says so', async ({ pag
   );
 });
 
-test('the chain lists the five steps a move takes, cart to Gemini', async ({ page }) => {
+test('the chain lists the five steps a move takes, cartridge to Gemini', async ({ page }) => {
   await page.goto('/');
   const steps = page.getByRole('list', { name: /How a move travels/ }).getByRole('listitem');
   await expect(steps).toHaveCount(5);
-  await expect(steps.first()).toContainText('PICO-8 cart');
+  await expect(steps.first()).toContainText('PICO-8 cartridge');
   await expect(steps.last()).toContainText('Gemini');
 });

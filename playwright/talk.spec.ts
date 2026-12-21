@@ -128,7 +128,7 @@ test.describe('gem-in-eye talk loop', () => {
     expect(memory.speakers['gem-in-eye'].lastSpeeches).toEqual([]);
   });
 
-  test('a reply that arrives after the cart stopped waiting is dropped, not written', async ({ page }) => {
+  test('a reply that arrives after the cartridge stopped waiting is dropped, not written', async ({ page }) => {
     await page.route('**/api/talk', async (route) => {
       await new Promise((r) => setTimeout(r, 1500));
       await route.fulfill({
@@ -144,7 +144,7 @@ test.describe('gem-in-eye talk loop', () => {
     // and returns to idle.
     await onGpio(page, (g) => { g[25] = 10; g[27] = 0; g[0] = 0; });
 
-    await expect(page.locator('aside')).toContainText('after the cart stopped waiting');
+    await expect(page.locator('aside')).toContainText('after the cartridge stopped waiting');
     expect(await status(page)).toBe(IDLE);
     expect((await reply(page)).text).toBe('');
   });

@@ -515,7 +515,7 @@ export default function Pico8Game({
               className={`${styles.screen} ${overlay ? styles.overlay : crt && !crtOverGame ? styles.crt : ''}`}
             >
               {game === null ? (
-                <p className={styles.insert}>insert a cart</p>
+                <p className={styles.insert}>insert a cartridge</p>
               ) : (
                 <iframe
                   // Keyed so switching carts remounts the element. Reusing it with a new `src`

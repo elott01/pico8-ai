@@ -224,9 +224,12 @@ scripts/                  headless cart re-export (bundles Gem-in-Eye's two cart
 LICENSE / NOTICE          MIT, plus the Lexaloffle carve-out for public/games/
 ```
 
-> `vercel.json` is intentionally empty. A catch-all SPA rewrite breaks `vercel dev` by
-> intercepting Vite's dev modules (`/src/main.tsx`, `/@vite/client`) and returning HTML
-> for them. Only add a dev-safe rewrite if client-side routing is introduced.
+> `vercel.json` holds a few security headers and nothing else. Its frame headers allow
+> `'self'`, never `'none'`: the page iframes its own `/games/*.html`, and a stricter value
+> blanks every cart. There's no script policy, since PICO-8's exports need inline scripts. It
+> has no rewrites on purpose: a catch-all SPA rewrite breaks `vercel dev` by intercepting
+> Vite's dev modules (`/src/main.tsx`, `/@vite/client`) and returning HTML for them. Only add
+> a dev-safe rewrite if client-side routing is introduced.
 
 ## Roadmap
 

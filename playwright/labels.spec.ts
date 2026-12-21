@@ -19,7 +19,7 @@ import { readFileSync } from 'node:fs';
 import { CART_ORDER } from '../src/lib/carts.ts';
 import { countDifferences, readLabelPng, SIZE } from '../scripts/cart-label.ts';
 
-const shelf = '[aria-label="Choose a cart"]';
+const shelf = '[aria-label="Choose a cartridge"]';
 const sources = Object.fromEntries(
   CART_ORDER.map((cart) => [cart, readLabelPng(readFileSync(new URL(`../public/labels/${cart}.png`, import.meta.url)))]),
 );

@@ -12,13 +12,18 @@ export const MODEL = 'gemini-3.5-flash-lite';
 
 export const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
 
-/** JSON out, not prose; low temperature because a move should be near-deterministic. */
-export const GENERATION_CONFIG = { temperature: 0.1, responseMimeType: 'application/json' };
+// No `temperature` in either config. Google's docs call it deprecated and ignored on 3.5
+// Flash-Lite, a warning on the generations after it, and a 400 on some later one. Checked on
+// 2026-12-19 through generateContent: five calls at 0 varied as much as five at 2. So a value
+// here would be a setting the code says matters and the model never reads.
+
+/** JSON out, not prose. */
+export const GENERATION_CONFIG = { responseMimeType: 'application/json' };
 
 /**
- * gem-in-eye's dialogue. High temperature because the speech is the product and must not
- * repeat: at the move config's 0.1 the same stats would get the same line on every visit.
- * The response schema is added per request in _talk_prompt.ts, because the price enum
- * depends on the list price.
+ * gem-in-eye's dialogue. The same contents as the move config, kept as its own name because
+ * the talk tests and bench check that the control decodes with exactly this. The response
+ * schema is added per request in _talk_prompt.ts, because the price enum depends on the list
+ * price.
  */
-export const TALK_CONFIG = { temperature: 1.0, responseMimeType: 'application/json' };
+export const TALK_CONFIG = { responseMimeType: 'application/json' };
