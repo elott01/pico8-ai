@@ -1,10 +1,12 @@
 // The handheld's volume slider. It's a gain the page puts between PICO-8 and the speakers
 // (src/lib/volume.ts), so the sound checks here listen to what reaches the speakers, while
-// tic-tac-toe plays the sound its cursor makes. The routing on its own is tests/volume.test.ts.
+// tic-tac-toe plays the sound its cursor makes, or Gem-in-Eye's hub its music. The routing on its
+// own is tests/volume.test.ts.
 
 import { test, expect, type Page } from '@playwright/test';
 import { BUTTON } from '../src/lib/buttons.ts';
 import { BOOT_MS } from './_ci.ts';
+import { pressUntil, startHub } from './_doors.ts';
 
 type CartWindow = Window & {
   pico8_buttons: number[];
@@ -45,7 +47,8 @@ const listen = (page: Page) =>
     } as AudioNode['connect'];
   });
 
-/** Put tic-tac-toe in place of Gem-in-Eye, which the page starts with and has no sound yet. */
+/** Put tic-tac-toe in place of Gem-in-Eye, which the page starts with: its cursor makes a sound
+ *  on demand, and no music plays under it. */
 async function insertTicTacToe(page: Page) {
   await page.getByRole('button', { name: /Tic-Tac-Toe/ }).click();
   await expect(page.locator('iframe')).toHaveAttribute('src', /tic_tac_toe/);
@@ -62,19 +65,21 @@ async function start(page: Page) {
     .toBeGreaterThan(30);
 }
 
-/** The loudest sample to reach the speakers in the 800ms after a press of `button`, or -1 if
- *  nothing has been connected to them yet. */
-const loudest = (page: Page, button: number) =>
+/** The loudest sample to reach the speakers in the 800ms after a press of `button`, or in the
+ *  next 800ms with no button, or -1 if nothing has been connected to them yet. */
+const loudest = (page: Page, button?: number) =>
   page.locator('iframe').evaluate(
-    (frame: HTMLIFrameElement, button: number) =>
+    (frame: HTMLIFrameElement, button: number | undefined) =>
       new Promise<number>((resolve) => {
         const win = frame.contentWindow as CartWindow;
         const heard = win.pico8_audio_context?.heard;
         if (!heard) return resolve(-1);
         const samples = new Float32Array(heard.fftSize);
         let peak = 0;
-        win.pico8_buttons[0] = button;
-        setTimeout(() => (win.pico8_buttons[0] = 0), 120);
+        if (button !== undefined) {
+          win.pico8_buttons[0] = button;
+          setTimeout(() => (win.pico8_buttons[0] = 0), 120);
+        }
         const listening = setInterval(() => {
           heard.getFloatTimeDomainData(samples);
           for (const sample of samples) peak = Math.max(peak, Math.abs(sample));
@@ -187,4 +192,29 @@ test('a cart starts at the level it was left at', async ({ page }) => {
   for (let i = 0; i < 3; i++) await silent(move);
   await point(page, 100);
   await expect.poll(move, { timeout: 15_000 }).toBeGreaterThan(0.05);
+});
+
+test('it still turns the cart down after a door', async ({ page }) => {
+  // Each door's load() resets PICO-8's machine, and the gain has to outlast that. The hub starts
+  // its track again each time it loads, so it's heard on both sides of a trip to the dungeon
+  test.setTimeout(90_000);
+  await listen(page);
+  const runs = await startHub(page);
+  const music = () => loudest(page);
+
+  await expect.poll(music, { timeout: 15_000 }).toBeGreaterThan(0.05);
+  await point(page, 0);
+  await silent(music);
+
+  // Back the quick way, as doors.spec.ts's rollback test goes: depth 1 takes his hearts while 🅾️
+  // waits to roll him back
+  await pressUntil(page, runs, BUTTON.left, 'gemini_dungeon');
+  await pressUntil(page, runs, BUTTON.o, 'gemini', 45_000);
+  // past the track's 500ms fade-in
+  await page.waitForTimeout(1000);
+  await silent(music);
+
+  // and it was playing under the gain all along
+  await point(page, 100);
+  await expect.poll(music, { timeout: 10_000 }).toBeGreaterThan(0.05);
 });
