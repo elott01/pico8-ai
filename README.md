@@ -238,8 +238,6 @@ Gem-in-Eye is where the work is now. Nothing here has a date.
 - **More conversation with the shopkeepers.** Gem-in-eye speaks only when you buy
   something, and Claude's lines are scripted. The plan is to experiment with talking to
   both more often, as far as a free-tier budget allows.
-- **Sound effects.** The hub and the dungeon each have their own music, but neither has sound
-  effects yet.
 
 ## License
 

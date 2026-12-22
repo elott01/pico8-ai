@@ -164,10 +164,11 @@ Breaking any of these fails silently, so verify them when touching the relevant 
   so a key added on one side shifts every value after it. What crosses must be a number or a
   word, because `split` leaves `"false"` a truthy string: a flag goes as 0/1.
 - **A Claude skill's id is its place in `skill_names`** (shared section). `skill_costs`, the hub's
-  `skill_shop` rows and the icons (sprite 19 + id) all go by position, and so do `skills` (a
-  bitmask) and `skill` in `carry`. Add a skill at the end of all four together, and never remove
-  one from the middle. `skill_fx` in the dungeon is keyed by name instead, so a skill sold without
-  an effect fails `tests/skills.test.ts` rather than firing another's. A full charge (a held ❎)
+  `skill_shop` rows, the icons (sprite 19 + id) and the dungeon's sounds (sfx 47 + id) all go by
+  position, and so do `skills` (a bitmask) and `skill` in `carry`. Add a skill at the end of all
+  five together, and never remove one from the middle. `skill_fx` in the dungeon is keyed by name
+  instead, so a skill sold without an effect fails `tests/skills.test.ts` rather than firing
+  another's. A full charge (a held ❎)
   always fires and always costs, even with nothing to act on: an effect run again starts over, or
   adds another (zero-shot's beams), and never refuses. Effects live only in the dungeon: the hub is
   short of tokens, and in the lore skills don't run on main.
@@ -200,10 +201,16 @@ Breaking any of these fails silently, so verify them when touching the relevant 
   `pico8_buttons`, not the keyboard, with the helpers in `playwright/_doors.ts`.
 - **Gem-in-Eye's shop backdrop is the hub's sprites 128-255**, one `memcpy` to the screen's top
   half, so anything drawn there shows up behind gem-in-eye.
-- **Gem-in-Eye's sfx slots are split in both carts**: 0-15 for effects, 16 up for music.
-  `music(n, fade, 7)` keeps channels 0-2 for the track and leaves 3 to effects, so a track has
-  three voices. An `sfx(n)` in the shared section must be the same sound in both carts, and no
-  test checks that. Every door stops the music, so each cart starts its own.
+- **Gem-in-Eye's sfx slots are split**: effects in 0-15, each cart's track from 16, and the
+  dungeon's own effects above its track (35 up). `music(n, fade, 7)` keeps channels 0-2 for the
+  track, so a track has three voices, and every effect goes through `sound(n)`, which plays it on
+  channel 3, each cutting off the last. `tests/cart-sound.test.ts` fails if an effect played is
+  blank or a music slot, or if a slot the shared section plays differs between the carts.
+  - **An effect's length is its LEN** (loop start, with loop end 0), so channel 3 frees as it
+    ends. The text blip and the wave warning wait for that (`stat(49)`); without it they'd go
+    quiet for the whole 32 notes after every other effect.
+  - **A `load()` cuts off any sound**, so a door's plays in the cart it arrives at (`arrive()`),
+    and every door stops the music, so each cart starts its own.
 
 ### Tooling and deploys
 
