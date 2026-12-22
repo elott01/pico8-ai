@@ -80,6 +80,11 @@ function _init()
 	init_wizard()
 
 	arrive()
+	-- home from a rollback: its sound over the door's, and only this once
+	if rolled == 1 then
+		sound(9)
+		rolled = 0
+	end
 	place_stash()
 	x, y = room.ex, room.ey
 	show_banner("main branch")
@@ -315,6 +320,7 @@ function use_vault()
 		sound(8)
 		return "stored "..tokens_str(n)..count
 	end
+	sound(2)
 	if tokens > 0 then return "no room left"..count end
 	return "nothing to store"..count
 end
@@ -640,6 +646,7 @@ function update_wizard()
 	elseif menu then
 		if btnp(🅾️) then exit_wizard() else update_menu(menu) end
 	elseif btnp(❎) then
+		sound(4)
 		open_shop()
 	elseif btnp(🅾️) then
 		exit_wizard()
@@ -1167,6 +1174,7 @@ function update_talk()
 			exit_talk()
 		end
 	elseif btnp(❎) then
+		sound(4)
 		open_topics()
 	elseif btnp(🅾️) then
 		exit_talk()
@@ -1265,6 +1273,9 @@ function init_shared()
 	-- a run doesn't reset it
 	met = 0
 	skills, skill = 0, 0	-- owned and equipped: see skill_names
+	-- 1 when a rollback sends him home, so the hub plays its sound, not the
+	-- door's. the hub sets it back to 0
+	rolled = 0
 	up0 = 0
 end
 
@@ -1472,7 +1483,7 @@ skill_costs = split"3,3,2,3,2"	-- stamina per use
 
 -- what crosses a load(), in the order of its param. split leaves "false" a
 -- truthy string, so a flag here is 0/1. where you arrive is the door's job
-carry = split"tokens,vault,pruned,rollbacks,max_depth,depth,health,health_max,stamina,stamina_max,health_tier,stamina_tier,armor_tier,armor_look,attack_tier,attack_look,vault_tier,vault_look,met,up,skills,skill"
+carry = split"tokens,vault,pruned,rollbacks,max_depth,depth,health,health_max,stamina,stamina_max,health_tier,stamina_tier,armor_tier,armor_look,attack_tier,attack_look,vault_tier,vault_look,met,up,skills,skill,rolled"
 
 -- effects play on channel 3, the one music(n, fade, 7) leaves free, each
 -- cutting off the last. this section's are sfx 0 a door, 1 the swing and 2
@@ -1783,7 +1794,7 @@ __sfx__
 000301002342500000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
 00040800283302d330313303433039330393323933239335000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
 00030500344350000030435000002d435000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
-001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+00030d00347302f7312b73128731237311c725000002104024040280402d0422d0322d02500000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
 001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
 001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
 001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
