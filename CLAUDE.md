@@ -309,6 +309,12 @@ the phone overlay or the CRT filter. These are the rules that fail silently:
   set. `routeAudio` (`src/lib/volume.ts`) must wrap `AudioNode.prototype.connect` before the cart
   starts, so `Pico8Game` calls it from the iframe's `onLoad`; a cart started earlier plays at full
   volume.
+- **The cart's sound is declared `ambient`, and restarted at the next press** (`soundAmbient` and
+  `wakeSound` in `Pico8Game.tsx`). iOS stops it whenever Safari goes to the background, and at the
+  default `auto` it comes back saying `running` but silent, past anything the page can do. No
+  desktop engine shows that, so `sound.spec.ts` checks the declaration itself. A change here needs
+  a real iPhone, through Safari's Web Inspector, whose Emulate User Gesture runs console lines as
+  a tap.
 - **Fullscreen is the export's own `p8_request_fullscreen()`**, called in the iframe.
   `iframe.requestFullscreen()` works, but PICO-8 can't tell and draws 768 where 1024 fits. Focus
   the iframe by hand: `p8_give_focus` targets a hidden textarea here, leaving a cart that takes no

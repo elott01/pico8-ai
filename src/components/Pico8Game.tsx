@@ -41,6 +41,8 @@ declare global {
     p8_request_fullscreen?: () => void;
     p8_touch_detected?: boolean;
     p8_allow_mobile_menu?: boolean;
+    // Made by the play button's click, so it's unset until the cart starts.
+    pico8_audio_context?: AudioContext;
   }
 }
 
@@ -259,6 +261,16 @@ export default function Pico8Game({
     const changed = () => setFullscreen(document.fullscreenElement !== null);
     document.addEventListener('fullscreenchange', changed);
     return () => document.removeEventListener('fullscreenchange', changed);
+  }, []);
+
+  // The cart's sound, put back at the next press on the page, where the handheld's controls are,
+  // after iOS stops it. See wakeSound.
+  useEffect(() => {
+    const wake = () => wakeSound(iframeRef.current);
+    for (const type of PRESSES) document.addEventListener(type, wake, { capture: true });
+    return () => {
+      for (const type of PRESSES) document.removeEventListener(type, wake, { capture: true });
+    };
   }, []);
 
   // The page's half of the GPIO protocol; the cart's half is in carts/<game>.p8 and both
@@ -530,9 +542,11 @@ export default function Pico8Game({
                   src={src}
                   title={game}
                   onLoad={() => {
+                    soundAmbient(iframeRef.current);
                     setGainRef.current = routeVolume(iframeRef.current, volumeRef.current);
                     paintPageBlack(iframeRef.current);
                     keepTouchOut(iframeRef.current, letTouchInRef);
+                    wakeSoundOnTouch(iframeRef.current);
                     watchKeys(iframeRef.current, setKeyboardHeld);
                     watchFocus(iframeRef.current, setKeyboardInCart);
                     applyStatus('ready');
@@ -599,6 +613,45 @@ function keepTouchOut(frame: HTMLIFrameElement | null, letIn: { current: boolean
 function routeVolume(frame: HTMLIFrameElement | null, percent: number) {
   const win = frame?.contentWindow as (Window & typeof globalThis) | null | undefined;
   return win?.AudioNode ? routeAudio(win, percent) : null;
+}
+
+// iOS stops the cart's sound when Safari goes to the background. Left at the default audio
+// session, 'auto', it comes back broken: the context says it's running and nothing plays, and no
+// restart from the page reaches it, nor a brand-new context, until the phone is locked, and not
+// always then. This is WebKit's, and open: https://bugs.webkit.org/show_bug.cgi?id=263627. Declared
+// 'ambient', it comes back merely stopped, which a restart fixes (wakeSound). So that's declared
+// before the cart can start, in both windows, as the test on a real iPhone did. 'ambient' is
+// sound that silent mode mutes and other apps' audio plays under: as a game's should be, where
+// 'playback' would cut off the player's music. Where there's no such API, as in Chrome, this does
+// nothing.
+function soundAmbient(frame: HTMLIFrameElement | null) {
+  for (const win of [window, frame?.contentWindow]) {
+    const session = (win?.navigator as { audioSession?: { type: string } } | undefined)?.audioSession;
+    if (session) session.type = 'ambient';
+  }
+}
+
+// iOS stops the cart's sound when Safari goes to the background (see soundAmbient), and leaves it
+// stopped on the way back. The export only restarts it from a click in its own page, which the
+// handheld's controls are outside, so the sound stayed off until the player happened to tap the
+// screen. So this page restarts it too, at the next press. These are the events iOS lets sound
+// start from, a finger lifting or a click: the tab coming back isn't, and a restart then does
+// nothing. PICO-8 never stops its own context, so one that isn't running was stopped by the
+// browser, and restarting it only undoes that.
+const PRESSES = ['touchend', 'click'];
+
+function wakeSound(frame: HTMLIFrameElement | null) {
+  const context = frame?.contentWindow?.pico8_audio_context;
+  if (!context || context.state === 'running' || context.state === 'closed') return;
+  // Refused with no tap behind it: the next press tries again
+  context.resume().catch(() => {});
+}
+
+// The cart's half of wakeSound: a touch in its page. Off the overlay, keepTouchOut stops these
+// before they get here, and the tap's click reaches the export's own restart instead. On the
+// overlay, they're the only press there is: holdPageStill cancels every touch, and with it the click.
+function wakeSoundOnTouch(frame: HTMLIFrameElement | null) {
+  frame?.contentWindow?.addEventListener('touchend', () => wakeSound(frame), { capture: true });
 }
 
 // PICO-8's page has a #222 background, which shows round the game wherever the iframe is bigger
