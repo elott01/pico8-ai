@@ -201,8 +201,9 @@ Breaking any of these fails silently, so verify them when touching the relevant 
   `pico8_buttons`, not the keyboard, with the helpers in `playwright/_doors.ts`.
 - **Gem-in-Eye's shop backdrop is the hub's sprites 128-255**, one `memcpy` to the screen's top
   half, so anything drawn there shows up behind gem-in-eye.
-- **Gem-in-Eye's sfx slots are split**: effects in 0-15, each cart's track from 16, and the
-  dungeon's own effects above its track (35 up). `music(n, fade, 7)` keeps channels 0-2 for the
+- **Gem-in-Eye's sfx slots are split**: effects in 0-15, each cart's track from 16, the
+  dungeon's own effects above its track (35-52), and its rollback screen's theme above those
+  (53 up), which a death starts in place of the fight. `music(n, fade, 7)` keeps channels 0-2 for the
   track, so a track has three voices, and every effect goes through `sound(n)`, which plays it on
   channel 3, each cutting off the last. `tests/cart-sound.test.ts` fails if an effect played is
   blank or a music slot, or if a slot the shared section plays differs between the carts.
